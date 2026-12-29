@@ -1,0 +1,58 @@
+/// Settings live in the app's normal macOS preferences.
+namespace bloodtab
+
+pub struct Prefs {
+    pub icon: u64
+    /// 0 Command, 1 Option, 2 Control.
+    pub hold: u64
+    pub delay_ms: u64
+    pub hide_windowless: bool
+    pub per_app: bool
+    pub names: bool
+    pub menu_icon: bool
+    pub hidden: Vec<str>
+}
+
+priv fn defaults() -> u64 needs { C } { C.m0(C.cls(c"NSUserDefaults"), C.sel(c"standardUserDefaults")) }
+
+priv fn number(key: str, fallback: u64) -> u64 needs { C } {
+    let d = defaults()
+    let k = ns(key)
+    if C.m1(d, C.sel(c"objectForKey:"), k) == 0 { fallback } else { C.m1(d, C.sel(c"integerForKey:"), k) }
+}
+
+priv fn put(key: str, value: u64) needs { C } { let _ = C.m2(defaults(), C.sel(c"setInteger:forKey:"), value, ns(key)) }
+
+pub fn Prefs.load() -> Prefs needs { C } {
+    let hidden: Vec<str> = []
+    let list = C.m1(defaults(), C.sel(c"stringArrayForKey:"), ns("hiddenApps"))
+    if list != 0 { for i in 0..C.count(list) { hidden.push(text(C.at(list, i))) } }
+    Prefs {
+        icon: std.num.clamp<u64>(number("iconSize", 128), 48, 256)
+        hold: std.num.min<u64>(number("holdKey", 0), 2)
+        delay_ms: std.num.min<u64>(number("showDelayMs", 50), 1000)
+        hide_windowless: number("hideWindowlessApps", 1) != 0
+        per_app: number("oneIconPerApp", 0) != 0
+        names: number("showNames", 1) != 0
+        menu_icon: number("menuBarIcon", 1) != 0
+        hidden
+    }
+}
+
+pub fn Prefs.save(p: Prefs) needs { C } {
+    put("iconSize", p.icon)
+    put("holdKey", p.hold)
+    put("showDelayMs", p.delay_ms)
+    put("hideWindowlessApps", bit(p.hide_windowless))
+    put("oneIconPerApp", bit(p.per_app))
+    put("showNames", bit(p.names))
+    put("menuBarIcon", bit(p.menu_icon))
+    let list = C.m0(C.cls(c"NSMutableArray"), C.sel(c"array"))
+    for id in p.hidden { let _ = C.m1(list, C.sel(c"addObject:"), ns(id)) }
+    let _ = C.m2(defaults(), C.sel(c"setObject:forKey:"), list, ns("hiddenApps"))
+}
+
+pub fn Prefs.hides(p: Prefs, id: str) -> bool {
+    for h in p.hidden { if h == id { return true } }
+    false
+}

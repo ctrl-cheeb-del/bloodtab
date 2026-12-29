@@ -1,0 +1,203 @@
+/// Every macOS call the app makes. Private WindowServer calls go through `Sky`, looked up once by name.
+namespace bloodtab
+
+@derive(Copy) @repr(C) pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+@derive(Copy) @repr(C) pub struct Point { pub x: f64, pub y: f64 }
+@derive(Copy) @repr(C) pub struct HotId { pub app: u32, pub id: u32 }
+@derive(Copy) @repr(C) pub struct EventSpec { pub class: u32, pub kind: u32 }
+@derive(Copy) @repr(C) pub struct TimerCtx { pub version: i64, pub info: u64, pub retain: u64, pub release: u64, pub describe: u64 }
+
+pub extern service C {
+    fn dlopen(path: std.ffi.CStr, mode: i32) -> u64 = "dlopen"
+    fn dlsym(h: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn ticks() -> u64 = "mach_absolute_time"
+    fn write(fd: i32, bytes: [u8]) -> i64 = "write"
+    fn getpid() -> i32 = "getpid"
+
+    fn cls(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    fn sel(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    fn new_class(parent: u64, name: std.ffi.CStr, extra: u64) -> u64 = "objc_allocateClassPair"
+    fn add_method(cls: u64, sel: u64, imp: u64, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn add_ivar(cls: u64, name: std.ffi.CStr, size: u64, align: u8, types: std.ffi.CStr) -> u8 = "class_addIvar"
+    fn register_class(cls: u64) = "objc_registerClassPair"
+    fn set_ivar(o: u64, name: std.ffi.CStr, v: u64) -> u64 = "object_setInstanceVariable"
+    fn get_ivar(o: u64, name: std.ffi.CStr, mut v: u64) -> u64 = "object_getInstanceVariable"
+    fn retain(o: u64) -> u64 = "objc_retain"
+    fn drop(o: u64) = "objc_release"
+    fn pool_push() -> u64 = "objc_autoreleasePoolPush"
+    fn pool_pop(p: u64) = "objc_autoreleasePoolPop"
+
+    fn m0(o: u64, s: u64) -> u64 = "objc_msgSend"
+    fn m1(o: u64, s: u64, a: u64) -> u64 = "objc_msgSend"
+    fn m2(o: u64, s: u64, a: u64, b: u64) -> u64 = "objc_msgSend"
+    fn m3(o: u64, s: u64, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend"
+    fn m4(o: u64, s: u64, a: u64, b: u64, c: u64, d: u64) -> u64 = "objc_msgSend"
+    fn m_cstr(o: u64, s: u64, a: std.ffi.CStr) -> u64 = "objc_msgSend"
+    fn m_text(o: u64, s: u64) -> Option<str> = "objc_msgSend"
+    fn m_f64(o: u64, s: u64, a: f64) -> u64 = "objc_msgSend"
+    fn m_f64_f64(o: u64, s: u64, a: f64, b: f64) -> u64 = "objc_msgSend"
+    fn m_get_f64(o: u64, s: u64) -> f64 = "objc_msgSend"
+    fn m_rect(o: u64, s: u64, move r: Rect) -> u64 = "objc_msgSend"
+    fn m_rect_b(o: u64, s: u64, move r: Rect, b: u64) -> u64 = "objc_msgSend"
+    fn m_rect_3(o: u64, s: u64, move r: Rect, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend"
+    fn m_image_size(o: u64, s: u64, image: u64, move size: Point) -> u64 = "objc_msgSend"
+    fn m_get_rect(o: u64, s: u64) -> Rect = "objc_msgSend"
+    fn m_get_point(o: u64, s: u64) -> Point = "objc_msgSend"
+    fn m_image(o: u64, s: u64, mut r: Rect, a: u64, b: u64) -> u64 = "objc_msgSend"
+
+    fn count(a: u64) -> i64 = "CFArrayGetCount"
+    fn at(a: u64, i: i64) -> u64 = "CFArrayGetValueAtIndex"
+    fn get(d: u64, k: u64) -> u64 = "CFDictionaryGetValue"
+    fn release(a: u64) = "CFRelease"
+    fn main_loop() -> u64 = "CFRunLoopGetMain"
+    fn now() -> f64 = "CFAbsoluteTimeGetCurrent"
+    fn timer(alloc: u64, at: f64, every: f64, flags: u64, order: i64, f: std.ffi.CFn<fn(u64, u64) -> ()>, ctx: TimerCtx) -> u64 = "CFRunLoopTimerCreate"
+    fn timer_at(t: u64, at: f64) = "CFRunLoopTimerSetNextFireDate"
+    /// CoreFoundation compares this one by address, so an equal string is silently ignored.
+    @c_symbol("kCFRunLoopCommonModes") fn common_modes() -> std.ffi.Ptr<u64>
+    fn add_timer(l: u64, t: u64, mode: u64) = "CFRunLoopAddTimer"
+
+    fn flags(state: i32) -> u64 = "CGEventSourceFlagsState"
+    fn key_down(state: i32, key: u16) -> bool = "CGEventSourceKeyState"
+    fn since(state: i32, kind: u32) -> f64 = "CGEventSourceSecondsSinceLastEventType"
+    fn counter(state: i32, kind: u32) -> u32 = "CGEventSourceCounterForEventType"
+    fn color(r: f64, g: f64, b: f64, a: f64) -> u64 = "CGColorCreateSRGB"
+    fn space(name: u64) -> u64 = "CGColorSpaceCreateWithName"
+    fn bitmap(data: u64, w: u64, h: u64, bits: u64, row: u64, space: u64, info: u32) -> u64 = "CGBitmapContextCreate"
+    fn draw(ctx: u64, move r: Rect, image: u64) = "CGContextDrawImage"
+    fn quality(ctx: u64, q: i32) = "CGContextSetInterpolationQuality"
+    fn snapshot(ctx: u64) -> u64 = "CGBitmapContextCreateImage"
+    fn rounded(move r: Rect, rx: f64, ry: f64, transform: u64) -> u64 = "CGPathCreateWithRoundedRect"
+    fn add_path(ctx: u64, path: u64) = "CGContextAddPath"
+    fn fill(ctx: u64) = "CGContextFillPath"
+    fn free_ctx(ctx: u64) = "CGContextRelease"
+    fn free_image(i: u64) = "CGImageRelease"
+
+    fn target() -> u64 = "GetEventDispatcherTarget"
+    fn handler(target: u64, f: std.ffi.CFn<fn(u64, u64, u64) -> i32>, n: u64, @ptr specs: [EventSpec], ctx: u64, mut out: u64) -> i32 = "InstallEventHandler"
+    fn hotkey(key: u32, mods: u32, move id: HotId, target: u64, options: u32, mut out: u64) -> i32 = "RegisterEventHotKey"
+    fn unhotkey(r: u64) -> i32 = "UnregisterEventHotKey"
+    fn param(e: u64, name: u32, ty: u32, actual: u64, size: u64, got: u64, mut out: HotId) -> i32 = "GetEventParameter"
+    fn psn_of(pid: i32, mut psn: u64) -> i32 = "GetProcessForPID"
+
+    fn screenshot(move r: Rect, option: u32, wid: u32, image: u32) -> u64 = "CGWindowListCreateImage"
+
+    fn trusted() -> bool = "AXIsProcessTrusted"
+    fn trusted_ask(options: u64) -> bool = "AXIsProcessTrustedWithOptions"
+}
+
+/// Safe to call from the Accessibility worker as well as the main thread.
+pub shareable extern service Ax {
+    fn app(pid: i32) -> u64 = "AXUIElementCreateApplication"
+    fn timeout(e: u64, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
+    fn get(e: u64, name: u64, mut out: u64) -> i32 = "AXUIElementCopyAttributeValue"
+    fn set(e: u64, name: u64, v: u64) -> i32 = "AXUIElementSetAttributeValue"
+    fn act(e: u64, name: u64) -> i32 = "AXUIElementPerformAction"
+    fn wid(e: u64, mut out: u32) -> i32 = "_AXUIElementGetWindow"
+    fn count(a: u64) -> i64 = "CFArrayGetCount"
+    fn at(a: u64, i: i64) -> u64 = "CFArrayGetValueAtIndex"
+    fn release(a: u64) = "CFRelease"
+    fn cls(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    fn sel(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    fn m_cstr(o: u64, s: u64, a: std.ffi.CStr) -> u64 = "objc_msgSend"
+    fn m1(o: u64, s: u64, a: u64) -> u64 = "objc_msgSend"
+    fn pool_push() -> u64 = "objc_autoreleasePoolPush"
+    fn pool_pop(p: u64) = "objc_autoreleasePoolPop"
+    fn queue(name: std.ffi.CStr, attr: u64) -> u64 = "dispatch_queue_create"
+    @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
+    fn run_on(q: u64, ctx: u64, f: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
+}
+
+/// Our own C-callable functions, as addresses to hand to macOS.
+pub shareable extern service Cb {
+    @c_symbol("bt_hotkey") fn hotkey() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("bt_tick") fn tick() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("bt_click") fn click() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("bt_yes") fn yes() -> std.ffi.CFn<fn(u64, u64, u64) -> u8>
+    @c_symbol("bt_menu") fn menu() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("bt_pick") fn pick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("bt_apps") fn apps() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("bt_reopen") fn reopen() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u8>
+    @c_symbol("bt_ax_work") fn ax_work() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("bt_ax_done") fn ax_done() -> std.ffi.CFn<fn(u64) -> ()>
+}
+
+pub extern service Sky {
+    @indirect fn conn(fp: u64) -> i32
+    @indirect fn spaces(fp: u64, cid: i32) -> u64
+    @indirect fn windows(fp: u64, cid: i32, owner: u32, spaces: u64, opts: u32, mut set: u64, mut clear: u64) -> u64
+    @indirect fn query(fp: u64, cid: i32, wids: u64, n: i32) -> u64
+    @indirect fn iter(fp: u64, q: u64) -> u64
+    @indirect fn next(fp: u64, it: u64) -> u8
+    @indirect fn as_i32(fp: u64, it: u64) -> i32
+    @indirect fn as_u64(fp: u64, it: u64) -> u64
+    @indirect fn bounds(fp: u64, it: u64) -> Rect
+    @indirect fn native_key(fp: u64, key: i32, on: u8) -> i32
+    @indirect fn front(fp: u64, mut psn: u64, wid: u32, mode: u32) -> i32
+    @indirect fn post(fp: u64, mut psn: u64, @ptr bytes: [u8]) -> i32
+}
+
+@derive(Copy)
+pub struct Fns {
+    pub cid: i32
+    pub spaces: u64
+    pub windows: u64
+    pub query: u64
+    pub iter: u64
+    pub next: u64
+    pub wid: u64
+    pub pid: u64
+    pub parent: u64
+    pub level: u64
+    pub tags: u64
+    pub attributes: u64
+    pub bounds: u64
+    pub native_key: u64
+    pub front: u64
+    pub post: u64
+}
+
+pub fn Fns.load() -> Fns needs { C, Sky } {
+    let h = C.dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", 1)
+    Fns {
+        cid: Sky.conn(C.dlsym(h, c"SLSMainConnectionID"))
+        spaces: C.dlsym(h, c"SLSCopyManagedDisplaySpaces")
+        windows: C.dlsym(h, c"SLSCopyWindowsWithOptionsAndTags")
+        query: C.dlsym(h, c"SLSWindowQueryWindows")
+        iter: C.dlsym(h, c"SLSWindowQueryResultCopyWindows")
+        next: C.dlsym(h, c"SLSWindowIteratorAdvance")
+        wid: C.dlsym(h, c"SLSWindowIteratorGetWindowID")
+        pid: C.dlsym(h, c"SLSWindowIteratorGetPID")
+        parent: C.dlsym(h, c"SLSWindowIteratorGetParentID")
+        level: C.dlsym(h, c"SLSWindowIteratorGetLevel")
+        tags: C.dlsym(h, c"SLSWindowIteratorGetTags")
+        attributes: C.dlsym(h, c"SLSWindowIteratorGetAttributes")
+        bounds: C.dlsym(h, c"SLSWindowIteratorGetBounds")
+        native_key: C.dlsym(h, c"SLSSetSymbolicHotKeyEnabled")
+        front: C.dlsym(h, c"_SLPSSetFrontProcessWithOptions")
+        post: C.dlsym(h, c"SLPSPostEventRecordTo")
+    }
+}
+
+/// Apple's Cmd+Tab, Cmd+Shift+Tab. The setting outlives the process, so every exit path turns it back on.
+pub fn Fns.native_switcher(f: Fns, on: bool) needs { Sky } {
+    let v: u8 = if on { 1 } else { 0 }
+    let _ = Sky.native_key(f.native_key, 1, v)
+    let _ = Sky.native_key(f.native_key, 2, v)
+}
+
+pub fn ns(s: str) -> u64 needs { C } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => c"" }
+        C.m_cstr(C.cls(c"NSString"), C.sel(c"stringWithUTF8String:"), c)
+    }
+}
+
+pub fn text(o: u64) -> str needs { C } {
+    if o == 0 { return "" }
+    match C.m_text(o, C.sel(c"UTF8String")) { .Some(s) => s.clone(), .None => "" }
+}
+
+pub fn micros(ticks: u64) -> u64 { ticks * 125 / 3000 }
+
+pub fn bit(b: bool) -> u64 { if b { 1 } else { 0 } }

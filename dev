@@ -1,0 +1,6 @@
+#!/bin/sh
+# Build on a Mac over ssh: ./dev <host> <shell command to run there>
+set -e
+host=$1; shift
+rsync -a --delete --exclude .git --exclude /build ./ "$host:Documents/projects/bloodtab/"
+exec ssh -o BatchMode=yes "$host" "cd ~/Documents/projects/bloodtab && export PATH=\$HOME/.blood/bin:\$PATH && mkdir -p build && $*"

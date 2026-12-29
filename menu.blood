@@ -1,0 +1,103 @@
+/// The menu bar icon and its settings.
+namespace bloodtab
+
+priv fn item(menu: u64, target: u64, title: str, tag: u64, on: bool) -> u64 needs { C } {
+    let i = C.m3(C.m0(C.cls(c"NSMenuItem"), C.sel(c"alloc")), C.sel(c"initWithTitle:action:keyEquivalent:"), ns(title), C.sel(c"pick:"), ns(""))
+    let _ = C.m1(i, C.sel(c"setTarget:"), target)
+    let _ = C.m1(i, C.sel(c"setTag:"), tag)
+    let _ = C.m1(i, C.sel(c"setState:"), bit(on))
+    let _ = C.m1(menu, C.sel(c"addItem:"), i)
+    C.drop(i)
+    i
+}
+
+priv fn line(menu: u64) needs { C } { let _ = C.m1(menu, C.sel(c"addItem:"), C.m0(C.cls(c"NSMenuItem"), C.sel(c"separatorItem"))) }
+
+priv fn submenu(menu: u64, target: u64, title: str, first: u64, options: [str], chosen: u64) needs { C } {
+    let parent = item(menu, target, title, 0, false)
+    let sub = C.m0(C.m0(C.cls(c"NSMenu"), C.sel(c"alloc")), C.sel(c"init"))
+    for i in 0..options.len() { let _ = item(sub, target, options[i], first + i, i == chosen) }
+    let _ = C.m1(parent, C.sel(c"setSubmenu:"), sub)
+    C.drop(sub)
+}
+
+const SIZES: [u64; 3] = [88, 128, 168]
+const DELAYS: [u64; 3] = [0, 50, 100]
+
+priv fn place(xs: [u64], x: u64) -> u64 {
+    for i in 0..xs.len() { if xs[i] == x { return i } }
+    std.u64.MAX
+}
+
+priv fn login_item() -> u64 needs { C } { C.m0(C.cls(c"SMAppService"), C.sel(c"mainAppService")) }
+priv fn at_login() -> bool needs { C } { C.m0(login_item(), C.sel(c"status")) == 1 }
+
+pub fn State.fill_menu(s: State, menu: u64) needs { C } {
+    let t = s.target
+    let _ = C.m0(menu, C.sel(c"removeAllItems"))
+    submenu(menu, t, "Icon Size", 100, ["Small", "Medium", "Large"], place(SIZES, s.prefs.icon))
+    submenu(menu, t, "Show Icons After", 110, ["Instantly", "50 ms", "100 ms"], place(DELAYS, s.prefs.delay_ms))
+    submenu(menu, t, "Hold Key", 120, ["Command", "Option", "Control"], s.prefs.hold)
+    line(menu)
+    let _ = item(menu, t, "Hide Apps With No Windows", 1, s.prefs.hide_windowless)
+    let _ = item(menu, t, "One Icon per App", 2, s.prefs.per_app)
+    let _ = item(menu, t, "Show Names", 3, s.prefs.names)
+    if s.find(front_pid()) is .Some(a) {
+        let _ = item(menu, t, "Never Show ${text(s.apps[a].name)}", 4, s.prefs.hides(s.apps[a].id))
+    }
+    if s.prefs.hidden.len() > 0 { let _ = item(menu, t, "Show All Hidden Apps Again (${s.prefs.hidden.len()})", 5, false) }
+    line(menu)
+    let _ = item(menu, t, "Start at Login", 6, at_login())
+    let _ = item(menu, t, "Show Menu Bar Icon", 7, s.prefs.menu_icon)
+    if !C.trusted() { let _ = item(menu, t, "Allow Window Titles, Close and Minimize…", 8, false) }
+    line(menu)
+    let _ = item(menu, t, "Quit BloodTab", 9, false)
+}
+
+pub fn State.show_status(mut s: State) needs { C } {
+    let bar = C.m0(C.cls(c"NSStatusBar"), C.sel(c"systemStatusBar"))
+    if !s.prefs.menu_icon {
+        if s.status != 0 {
+            let _ = C.m1(bar, C.sel(c"removeStatusItem:"), s.status)
+            C.drop(s.status)
+            s.status = 0
+        }
+        return
+    }
+    if s.status != 0 { return }
+    s.status = C.retain(C.m_f64(bar, C.sel(c"statusItemWithLength:"), -2.0))
+    let image = C.m2(C.cls(c"NSImage"), C.sel(c"imageWithSystemSymbolName:accessibilityDescription:"), ns("drop.fill"), ns("BloodTab"))
+    let _ = C.m1(C.m0(s.status, C.sel(c"button")), C.sel(c"setImage:"), image)
+    let menu = C.m0(C.m0(C.cls(c"NSMenu"), C.sel(c"alloc")), C.sel(c"init"))
+    let _ = C.m1(menu, C.sel(c"setDelegate:"), s.target)
+    let _ = C.m1(s.status, C.sel(c"setMenu:"), menu)
+    C.drop(menu)
+}
+
+pub fn State.picked(mut s: State, tag: u64) needs { C, Sky } {
+    if tag >= 100 && tag < 103 { s.prefs.icon = SIZES[tag - 100] }
+    if tag >= 110 && tag < 113 { s.prefs.delay_ms = DELAYS[tag - 110] }
+    if tag >= 120 && tag < 123 {
+        s.prefs.hold = tag - 120
+        s.bind()
+    }
+    if tag == 1 { s.prefs.hide_windowless = !s.prefs.hide_windowless }
+    if tag == 2 { s.prefs.per_app = !s.prefs.per_app }
+    if tag == 3 { s.prefs.names = !s.prefs.names }
+    if tag == 4 {
+        if s.find(front_pid()) is .Some(a) {
+            let id = s.apps[a].id.clone()
+            if s.prefs.hides(id) { s.prefs.hidden = [h.clone() for h in s.prefs.hidden if h != id] } else { s.prefs.hidden.push(id) }
+        }
+    }
+    if tag == 5 { s.prefs.hidden.clear() }
+    if tag == 6 {
+        let _ = if at_login() { C.m1(login_item(), C.sel(c"unregisterAndReturnError:"), 0) } else { C.m1(login_item(), C.sel(c"registerAndReturnError:"), 0) }
+    }
+    if tag == 7 {
+        s.prefs.menu_icon = !s.prefs.menu_icon
+        s.show_status()
+    }
+    if tag == 8 { ask_trust() }
+    s.prefs.save()
+}

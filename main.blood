@@ -1,0 +1,261 @@
+namespace bloodtab
+
+@c_fn("bt_hotkey")
+pub fn on_hotkey(call: u64, event: u64, ctx: u64) -> i32 {
+    provide { std.Unsafe } { provide { C, Sky, Cb, Ax } {
+        let id = HotId { app: 0, id: 0 }
+        let _ = C.param(event, 0x2D2D2D2D, 0x686B6964, 0, 8, 0, mut id)
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return 0 }
+        s.press(id.id)
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+    0
+}
+
+@c_fn("bt_tick")
+pub fn on_tick(timer: u64, ctx: u64) {
+    provide { std.Unsafe } { provide { C, Sky, Cb, Ax } {
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
+        s.tick()
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+}
+
+priv fn context(o: u64) -> u64 needs { C } {
+    let ctx: u64 = 0
+    let _ = C.get_ivar(o, c"ctx", mut ctx)
+    ctx
+}
+
+@c_fn("bt_click")
+pub fn on_click(this: u64, cmd: u64, event: u64) {
+    provide { std.Unsafe } { provide { C, Sky, Cb, Ax } {
+        let ctx = context(this)
+        let p = C.m_get_point(event, C.sel(c"locationInWindow"))
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
+        if hit(s.panel.grid, s.list.len(), p.x, p.y) is .Some(i) {
+            s.index = i
+            s.finish(true)
+        }
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+}
+
+@c_fn("bt_yes")
+pub fn on_first_mouse(this: u64, cmd: u64, event: u64) -> u8 { 1 }
+
+@c_fn("bt_menu")
+pub fn on_menu(this: u64, cmd: u64, menu: u64) {
+    provide { std.Unsafe } { provide { C } {
+        let ctx = context(this)
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
+        s.fill_menu(menu)
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+}
+
+@c_fn("bt_pick")
+pub fn on_pick(this: u64, cmd: u64, sender: u64) {
+    provide { std.Unsafe } { provide { C, Sky } {
+        let ctx = context(this)
+        let tag = C.m0(sender, C.sel(c"tag"))
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
+        s.picked(tag)
+        if tag == 9 { s.give_back() }
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+        if tag == 9 { let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"terminate:"), 0) }
+    } }
+}
+
+/// An app launched, quit or came forward, or the space changed.
+@c_fn("bt_apps")
+pub fn on_apps(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { C, Sky } {
+        let ctx = context(this)
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
+        s.forget_dead()
+        learn_all(mut s)
+        // Another switcher turns Apple's switcher back on when it quits.
+        if s.prefs.hold == 0 { s.f.native_switcher(false) }
+        let _ = s.refresh()
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+}
+
+/// Opening the app again brings a hidden menu bar icon back.
+@c_fn("bt_reopen")
+pub fn on_reopen(this: u64, cmd: u64, app: u64, visible: u64) -> u8 {
+    provide { std.Unsafe } { provide { C } {
+        let ctx = context(this)
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return 0 }
+        s.prefs.menu_icon = true
+        s.prefs.save()
+        s.show_status()
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+    0
+}
+
+@c_fn("bt_ax_work")
+pub fn on_ax_work(raw: u64) {
+    provide { std.Unsafe } { provide { Ax, Cb } {
+        let .Some(j) = std.hot.try_box_take<Job>(raw) else { return }
+        let pool = Ax.pool_push()
+        j.title = run_job(j)
+        Ax.pool_pop(pool)
+        let _ = std.hot.try_box_put<Job>(raw, move j)
+        Ax.run_on(Ax.main_queue().raw(), raw, Cb.ax_done())
+    } }
+}
+
+@c_fn("bt_ax_done")
+pub fn on_ax_done(raw: u64) {
+    provide { std.Unsafe } { provide { C, Sky } {
+        let .Some(j) = std.hot.try_box_into_inner<Job>(raw) else { return }
+        let ctx = context(j.ctx)
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
+        s.answered(j)
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+}
+
+priv fn learn_all(mut s: State) needs { C } {
+    let all = C.m0(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"runningApplications"))
+    for i in 0..C.count(all) {
+        let app = C.at(all, i)
+        if C.m0(app, C.sel(c"activationPolicy")) == 0 { let _ = s.learn(C.m0(app, C.sel(c"processIdentifier")).to_i32()) }
+    }
+}
+
+/// Waits for the app to be gone, however it went, then gives Apple's Cmd+Tab back.
+priv fn start_guard() needs { C, Os } {
+    let fds: [i32; 2] = [0; 2]
+    if Os.pipe(mut fds) != 0 { return }
+    let path: [u8; 4096] = [0; 4096]
+    let n = Os.path(C.getpid(), mut path)
+    if n <= 0 { return }
+    provide { std.mem.Arena } {
+        let exe = std.ffi.CStr.from_bytes(path[..n.to_u64()]) catch { std.Malformed { .. } => return }
+        let argv: [u64; 3] = [exe.as_ptr(), c"--guard".as_ptr(), 0]
+        if Os.fork() == 0 {
+            let _ = Os.setsid()
+            let _ = Os.dup2(fds[0], 0)
+            let _ = Os.close(fds[1])
+            let _ = Os.execv(exe, argv)
+            Os.exit(1)
+        }
+    }
+    let _ = Os.close(fds[0])
+}
+
+priv extern service Os {
+    fn pipe(@ptr mut fds: [i32]) -> i32 = "pipe"
+    fn fork() -> i32 = "fork"
+    fn setsid() -> i32 = "setsid"
+    fn dup2(a: i32, b: i32) -> i32 = "dup2"
+    fn close(a: i32) -> i32 = "close"
+    fn execv(path: std.ffi.CStr, @ptr argv: [u64]) -> i32 = "execv"
+    fn exit(code: i32) = "_exit"
+    fn read(fd: i32, mut b: [u8]) -> i64 = "read"
+    fn path(pid: i32, mut b: [u8]) -> i32 = "proc_pidpath"
+}
+
+priv fn make_classes() -> (u64, u64) needs { C, Cb } {
+    let view = C.new_class(C.cls(c"NSView"), c"BTView", 0)
+    let _ = C.add_ivar(view, c"ctx", 8, 3, c"Q")
+    let _ = C.add_method(view, C.sel(c"mouseUp:"), Cb.click().raw(), c"v@:@")
+    let _ = C.add_method(view, C.sel(c"acceptsFirstMouse:"), Cb.yes().raw(), c"B@:@")
+    C.register_class(view)
+    let target = C.new_class(C.cls(c"NSObject"), c"BTTarget", 0)
+    let _ = C.add_ivar(target, c"ctx", 8, 3, c"Q")
+    let _ = C.add_method(target, C.sel(c"menuNeedsUpdate:"), Cb.menu().raw(), c"v@:@")
+    let _ = C.add_method(target, C.sel(c"pick:"), Cb.pick().raw(), c"v@:@")
+    let _ = C.add_method(target, C.sel(c"apps:"), Cb.apps().raw(), c"v@:@")
+    let _ = C.add_method(target, C.sel(c"applicationShouldHandleReopen:hasVisibleWindows:"), Cb.reopen().raw(), c"B@:@B")
+    C.register_class(target)
+    (view, target)
+}
+
+/// Two switchers on one shortcut would both answer it.
+priv fn offer_to_quit_other() needs { C } {
+    let found = C.m1(C.cls(c"NSRunningApplication"), C.sel(c"runningApplicationsWithBundleIdentifier:"), ns("com.example.switcher"))
+    if C.count(found) == 0 { return }
+    let alert = C.m0(C.m0(C.cls(c"NSAlert"), C.sel(c"alloc")), C.sel(c"init"))
+    let _ = C.m1(alert, C.sel(c"setMessageText:"), ns("Another switcher is running too"))
+    let _ = C.m1(alert, C.sel(c"setInformativeText:"), ns("Both apps would answer the same shortcut."))
+    let _ = C.m1(alert, C.sel(c"addButtonWithTitle:"), ns("Quit Another switcher"))
+    let _ = C.m1(alert, C.sel(c"addButtonWithTitle:"), ns("Keep Both"))
+    let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+    if C.m0(alert, C.sel(c"runModal")) == 1000 {
+        for i in 0..C.count(found) { let _ = C.m0(C.at(found, i), C.sel(c"terminate")) }
+    }
+    C.drop(alert)
+}
+
+pub fn main() needs { std.sys.Env } {
+    let args = std.os.args()
+    provide { std.Unsafe } { provide { C, Sky, Cb, Ax, Os } {
+        let f = Fns.load()
+        if args.contains("--guard") {
+            let b: [u8; 8] = [0; 8]
+            while Os.read(0, mut b) > 0 {}
+            f.native_switcher(true)
+            return
+        }
+        let app = C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication"))
+        let _ = C.m1(app, C.sel(c"setActivationPolicy:"), 1)
+        let prefs = Prefs.load()
+        if args.contains("--hold-option") { prefs.hold = 1 }
+        if prefs.hold == 0 {
+            if !args.contains("--no-alert") { offer_to_quit_other() }
+            start_guard()
+        }
+        let (view_class, target_class) = make_classes()
+        let target = C.m0(C.m0(target_class, C.sel(c"alloc")), C.sel(c"init"))
+        let event = C.cls(c"NSEvent")
+        let s = State {
+            f, me: C.getpid(), prefs: move prefs, panel: Panel.new(view_class), apps: [], order: [], list: [], index: 0,
+            active: false, shown: false, started: 0, reread: 0, held: 0, held_at: 0, got: 0, base: 0, released: 0, stepped: 0,
+            repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64(),
+            repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64(),
+            switched_to: 0, switched_at: 0, awaited: 0, title_for: 0, timer: 0, main_keys: [], extra_keys: [],
+            worker: Ax.queue(c"bloodtab.accessibility", 0), target, status: 0, trace: args.contains("--trace"), took_native: false,
+        }
+        learn_all(mut s)
+        let _ = s.refresh()
+        s.paint_blank()
+        let view = s.panel.view
+        let ctx = std.hot.box_new<State>(move s)
+        let _ = C.set_ivar(view, c"ctx", ctx)
+        let _ = C.set_ivar(target, c"ctx", ctx)
+        let _ = C.m1(app, C.sel(c"setDelegate:"), target)
+
+        let timer = C.timer(0, C.now() + 1000000000.0, 0.001, 0, 0, Cb.tick(), TimerCtx { version: 0, info: ctx, retain: 0, release: 0, describe: 0 })
+        C.add_timer(C.main_loop(), timer, C.common_modes().read())
+        let handler: u64 = 0
+        let _ = C.handler(C.target(), Cb.hotkey(), 1, [EventSpec { class: 0x6B657962, kind: 5 }], ctx, mut handler)
+        let center = C.m0(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"notificationCenter"))
+        for name in ["NSWorkspaceDidLaunchApplicationNotification", "NSWorkspaceDidTerminateApplicationNotification", "NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceActiveSpaceDidChangeNotification", "NSWorkspaceDidWakeNotification"] {
+            let _ = C.m4(center, C.sel(c"addObserver:selector:name:object:"), target, C.sel(c"apps:"), ns(name), 0)
+        }
+        let ready = std.hot.box_take<State>(ctx)
+        ready.timer = timer
+        ready.bind()
+        ready.show_status()
+        ready.log("ready")
+        if args.contains("--list") {
+            ready.print_list()
+            return
+        }
+        if args.contains("--picture") {
+            picture(mut ready)
+            return
+        }
+        if args.contains("--bench") {
+            bench(mut ready)
+            return
+        }
+        std.hot.box_put<State>(ctx, move ready)
+        let _ = C.m0(app, C.sel(c"run"))
+    } }
+}
