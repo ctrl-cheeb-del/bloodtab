@@ -43,12 +43,19 @@ priv fn scan(f: Fns, spaces: u64, opts: u32, visible: bool, mut out: Vec<Win>) n
             let wid = Sky.as_i32(f.wid, it).to_u32()
             if index_of(out.view_of(), wid) != std.u64.MAX { continue }
             let z: u32 = if visible { out.len().to_u32() } else { OFFSCREEN }
-            out.push(Win { wid, pid, z, minimized: kind == Kind.Parked })
+            out.push(Win { wid, pid, z, minimized: kind == Kind.Parked, x: b.x.to_i32(), y: b.y.to_i32(), w: b.w.to_i32(), h: b.h.to_i32() })
         }
         C.release(it)
         C.release(q)
     }
     C.release(wids)
+}
+
+/// The first step of `focus_window` alone: enough to lift a window without pretending to click it again.
+pub fn front_window(f: Fns, w: Win) needs { C, Sky } {
+    let psn: u64 = 0
+    let _ = C.psn_of(w.pid, mut psn)
+    let _ = Sky.front(f.front, mut psn, w.wid, 0x200)
 }
 
 /// Brings one window forward, on whichever space it is.

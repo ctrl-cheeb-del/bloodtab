@@ -6,6 +6,8 @@ pub const AX_RAISE: u32 = 0
 pub const AX_CLOSE: u32 = 1
 pub const AX_MINIMIZE: u32 = 2
 pub const AX_TITLE: u32 = 3
+/// Raise only. `AX_RAISE` also un-minimises.
+pub const AX_LIFT: u32 = 4
 
 @derive(Copy) @repr(C)
 pub struct Job { pub op: u32, pub wid: u32, pub pid: i32, pub pad: u32, pub ctx: u64, pub title: u64 }
@@ -22,7 +24,8 @@ priv fn ax_flag(on: bool) -> u64 needs { Ax } { Ax.m1(Ax.cls(c"NSNumber"), Ax.se
 pub fn run_job(j: Job) -> u64 needs { Ax } {
     let app = Ax.app(j.pid)
     if app == 0 { return 0 }
-    let _ = Ax.timeout(app, 1.0)
+    let patience: f32 = if j.op == AX_LIFT { 0.25 } else { 1.0 }
+    let _ = Ax.timeout(app, patience)
     let title: u64 = 0
     let wins = ax_get(app, c"AXWindows")
     if wins != 0 {
@@ -30,12 +33,13 @@ pub fn run_job(j: Job) -> u64 needs { Ax } {
             let w = Ax.at(wins, i)
             let wid: u32 = 0
             if Ax.wid(w, mut wid) != 0 || wid != j.wid { continue }
-            let _ = Ax.timeout(w, 1.0)
+            let _ = Ax.timeout(w, patience)
             if j.op == AX_TITLE { title = ax_get(w, c"AXTitle") }
             if j.op == AX_RAISE {
                 let _ = Ax.set(w, ax_name(c"AXMinimized"), ax_flag(false))
                 let _ = Ax.act(w, ax_name(c"AXRaise"))
             }
+            if j.op == AX_LIFT { let _ = Ax.act(w, ax_name(c"AXRaise")) }
             if j.op == AX_MINIMIZE { let _ = Ax.set(w, ax_name(c"AXMinimized"), ax_flag(true)) }
             if j.op == AX_CLOSE {
                 let b = ax_get(w, c"AXCloseButton")

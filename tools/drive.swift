@@ -4,6 +4,15 @@ import AppKit
 @_silgen_name("GetFrontProcess") func GetFrontProcess(_ p: UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
 @_silgen_name("GetProcessPID") func GetProcessPID(_ p: UnsafePointer<ProcessSerialNumber>, _ pid: UnsafeMutablePointer<pid_t>) -> OSStatus
 func front() -> pid_t { var p = ProcessSerialNumber(); var pid: pid_t = 0; _ = GetFrontProcess(&p); _ = GetProcessPID(&p, &pid); return pid }
+/// The owner of the window that is really on top. An app can be active with its window still underneath.
+func top() -> pid_t {
+  for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as! [[String: Any]] where w["kCGWindowLayer"] as! Int == 0 {
+    let r = CGRect(dictionaryRepresentation: w["kCGWindowBounds"] as! CFDictionary)!
+    if r.width >= 100 && r.height >= 50 && (w["kCGWindowAlpha"] as? Double ?? 1) > 0.05 { return w["kCGWindowOwnerPID"] as! pid_t }
+  }
+  return 0
+}
+var under = 0
 func ms() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e6 }
 func idle() -> Double { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) }
 func panel(_ pid: pid_t) -> CGRect? {
@@ -40,10 +49,11 @@ if a[1] == "race" {
     let s = wait(700) { panel(pid_t(a[2])!) != nil }.map { _ in ms() - t }
     usleep(120000); hold(false)
     let f = wait(900) { front() != f0 }
-    if let s { shows.append(s) }; if let f { focuses.append(f) } else { miss += 1 }
+    if let s { shows.append(s) }; if f != nil && wait(400, { top() == front() }) == nil { under += 1 }
+    if let f { focuses.append(f) } else { miss += 1 }
     usleep(250000)
   }
-  print("show ms:", med(shows)); print("release to switched ms:", med(focuses), " missed", miss)
+  print("show ms:", med(shows)); print("release to switched ms:", med(focuses), " missed", miss, " left underneath", under)
 }
 if a[1] == "flick" {
   // Fast taps: every one must land on the other app.
@@ -67,12 +77,16 @@ if a[1] == "burst" {
   for r in 0..<rounds {
     let k = Int.random(in: 1...(n + 3)); let want = order[k % n]
     go(k, gaps[r % gaps.count]); 
-    let hit = wait(400) { front() == want } != nil
+    let active = wait(400) { front() == want } != nil
+    let seen = active && wait(400) { top() == want } != nil
+    if active && !seen { under += 1 }
+    let hit = active && seen
     usleep(r % 3 == 0 ? 20000 : 90000)
     print("R \(r) gap \(gaps[r % gaps.count]) sent \(k) \(hit ? "ok" : "MISS want \(want) got \(front()) order \(order)")")
     if hit { ok += 1 } else { usleep(300000) }
     let now = front(); order.removeAll { $0 == now }; order.insert(now, at: 0)
   }
+  print("active but left underneath: \(under)")
   print("bursts landed \(ok)/\(rounds)")
 }
 if a[1] == "keys" {

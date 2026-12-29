@@ -46,8 +46,12 @@ pub struct State {
     pub repeat_every: u64
     pub switched_to: u32
     pub switched_at: u64
-    /// A hidden or minimised window we asked for, focused as soon as it is on screen. 0 when there is none.
+    /// The window we just switched to, watched until it is really on top. 0 when there is none.
     pub awaited: u32
+    /// It was hidden or minimised, and is focused as soon as it is on screen.
+    pub returning: bool
+    pub lifts: u64
+    pub lifted: u64
     pub title_for: u32
     pub timer: u64
     pub main_keys: Vec<u64>
@@ -326,28 +330,53 @@ priv fn State.switch_to(mut s: State, w: Win) needs { C, Sky, Cb, Ax } {
     s.switched_to = w.wid
     s.switched_at = C.ticks()
     promote(mut s.order, w.wid)
-    s.awaited = 0
+    s.awaited = w.wid
+    s.returning = w.minimized
+    s.lifts = 0
+    s.lifted = s.switched_at
+    C.timer_at(s.timer, C.now())
     if w.minimized {
-        s.awaited = w.wid
-        C.timer_at(s.timer, C.now())
         if C.m0(object, C.sel(c"isHidden")) & 255 != 0 {
             let _ = C.m0(object, C.sel(c"unhide"))
         } else if C.trusted() { s.ask(AX_RAISE, w) } else { reopen(object) }
     }
     focus_window(s.f, w)
+    if !w.minimized && C.trusted() { s.ask(AX_LIFT, w) }
     s.log("focus ${micros(C.ticks() - s.switched_at)}us wid ${w.wid}")
 }
 
-priv fn State.await_window(mut s: State) needs { C, Sky } {
+const WATCH_US: u64 = 400000
+const MOST_LIFTS: u64 = 4
+
+/// macOS can report a switch as done and leave the previous app's window on top, so look, and lift it again.
+priv fn State.await_window(mut s: State) needs { C, Sky, Cb, Ax } {
     let now = C.ticks()
-    if s.awaited != 0 && micros(now - s.switched_at) < 1500000 {
+    let since = micros(now - s.switched_at)
+    if s.awaited != 0 && since < if s.returning { 1500000 } else { WATCH_US } {
         if micros(now - s.reread) < 15000 { return }
         s.reread = now
         let live = read_windows(s.f)
         let at = index_of(live.view_of(), s.awaited)
-        if at == std.u64.MAX || live[at].minimized { return }
-        focus_window(s.f, live[at])
+        if s.returning {
+            if at == std.u64.MAX || live[at].minimized { return }
+            s.returning = false
+            s.switched_at = now
+            focus_window(s.f, live[at])
+            return
+        }
+        // Someone else in front means the person has already moved on, or the app is not active yet.
+        if at == std.u64.MAX || !covered(live.view_of(), s.awaited) || micros(now - s.lifted) < 30000 || front_pid() != live[at].pid { return }
+        if s.lifts < MOST_LIFTS {
+            s.lifts += 1
+            s.lifted = now
+            if C.trusted() { s.ask(AX_LIFT, live[at]) }
+            // The gentle way failed or is not allowed.
+            if s.lifts > 1 || !C.trusted() { front_window(s.f, live[at]) }
+            s.log("covered after ${since}us, lift ${s.lifts}")
+        }
+        return
     }
+    if s.awaited != 0 && s.trace { s.log("ended ${if covered(read_windows(s.f).view_of(), s.awaited) { "COVERED" } else { "on top" }}") }
     s.awaited = 0
     C.timer_at(s.timer, C.now() + 1000000000.0)
 }
@@ -549,6 +578,17 @@ pub fn save_window(window: u64, path: str) needs { C } {
     let rep = C.m1(C.m0(C.cls(c"NSBitmapImageRep"), C.sel(c"alloc")), C.sel(c"initWithCGImage:"), image)
     let png = C.m2(rep, C.sel(c"representationUsingType:properties:"), 4, C.m0(C.cls(c"NSDictionary"), C.sel(c"dictionary")))
     let _ = C.m2(png, C.sel(c"writeToFile:atomically:"), ns(path), 1)
+}
+
+/// `bloodtab -focus WID`: one switch without the keyboard, and what is on top afterwards.
+pub fn State.try_focus(mut s: State, wid: u32) needs { C, Sky, Cb, Ax } {
+    s.trace = true
+    let _ = s.refresh()
+    s.build()
+    let at = index_of(s.list.view_of(), wid)
+    if at == std.u64.MAX { return }
+    s.log("trusted ${C.trusted()}")
+    s.switch_to(s.list[at])
 }
 
 /// `bloodtab --list`: what Cmd+Tab would show right now.

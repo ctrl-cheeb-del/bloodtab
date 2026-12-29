@@ -110,3 +110,14 @@ test "hostile window titles become one short plain line" {
     for _ in 0..5000 { long.push("界") }
     assert clean(long).len() == 240 * 3
 }
+
+test "a window under another app's is covered, but not one beside it, under its own app, or on another desktop" {
+    let top = Win { x: 0, y: 0, w: 100, h: 100, ..win(1, 10, 0) }
+    let under = Win { x: 50, y: 50, w: 100, h: 100, ..win(2, 20, 1) }
+    assert covered([top, under], 2)
+    assert !covered([top, under], 1)
+    assert !covered([top, Win { x: 100, ..under }], 2)
+    assert !covered([top, Win { pid: 10, ..under }], 2)
+    assert !covered([top, Win { z: OFFSCREEN, ..under }], 2)
+    assert !covered([top], 2)
+}

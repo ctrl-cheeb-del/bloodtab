@@ -8,6 +8,10 @@ pub struct Win {
     /// Position front to back on the visible spaces; `OFFSCREEN` for other spaces, hidden and minimised windows.
     pub z: u32
     pub minimized: bool
+    pub x: i32 = 0
+    pub y: i32 = 0
+    pub w: i32 = 0
+    pub h: i32 = 0
 }
 
 pub const OFFSCREEN: u32 = 0xFFFF_FFFF
@@ -59,6 +63,17 @@ pub fn settle(old: [Win], live: [Win], front: u32) -> Vec<Win> {
     }
     promote(mut out, front)
     out
+}
+
+/// Whether another app's window sits over this one. macOS sometimes makes an app active and leaves the old window on top.
+pub fn covered(live: [Win], wid: u32) -> bool {
+    let at = index_of(live, wid)
+    if at == std.u64.MAX || live[at].z == OFFSCREEN { return false }
+    let t = live[at]
+    for o in live {
+        if o.pid != t.pid && o.z < t.z && o.x < t.x + t.w && t.x < o.x + o.w && o.y < t.y + t.h && t.y < o.y + o.h { return true }
+    }
+    false
 }
 
 pub fn promote(mut wins: Vec<Win>, wid: u32) {
