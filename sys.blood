@@ -114,6 +114,7 @@ pub shareable extern service Ax {
 pub shareable extern service Cb {
     @c_symbol("bt_hotkey") fn hotkey() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
     @c_symbol("bt_tick") fn tick() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("bt_watch") fn watch() -> std.ffi.CFn<fn(u64, u64) -> ()>
     @c_symbol("bt_click") fn click() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("bt_yes") fn yes() -> std.ffi.CFn<fn(u64, u64, u64) -> u8>
     @c_symbol("bt_menu") fn menu() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>

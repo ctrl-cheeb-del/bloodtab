@@ -1,0 +1,112 @@
+/// Walks a person through the one permission BloodTab needs, and notices by itself when it is on.
+namespace bloodtab
+
+pub const ASK: u64 = 0
+pub const WAITING: u64 = 1
+pub const READY: u64 = 2
+const W: f64 = 440.0
+const H: f64 = 330.0
+
+pub struct Welcome {
+    pub window: u64
+    /// Which step the window shows, and which one it should show.
+    pub drawn: u64
+    pub step: u64
+    pub timer: u64
+    /// Whether we had the permission last time we looked, so losing it is noticed.
+    pub had: bool
+    /// Settings opens afterwards the first time.
+    pub first_run: bool
+}
+
+pub fn Welcome.new(first_run: bool) -> Welcome { Welcome { window: 0, drawn: std.u64.MAX, step: ASK, timer: 0, had: false, first_run } }
+
+priv fn put_view(view: u64, control: u64, move r: Rect) needs { C } {
+    let _ = C.m_rect(control, C.sel(c"setFrame:"), r)
+    let _ = C.m1(view, C.sel(c"addSubview:"), control)
+}
+
+priv fn words(view: u64, s: str, size: f64, weight: f64, quiet: bool, y: f64, h: f64) needs { C } {
+    let l = C.m1(C.cls(c"NSTextField"), C.sel(c"wrappingLabelWithString:"), ns(s))
+    let _ = C.m1(l, C.sel(c"setAlignment:"), 1)
+    let _ = C.m1(l, C.sel(c"setSelectable:"), 0)
+    let _ = C.m1(l, C.sel(c"setFont:"), C.m_f64_f64(C.cls(c"NSFont"), C.sel(c"systemFontOfSize:weight:"), size, weight))
+    if quiet { let _ = C.m1(l, C.sel(c"setTextColor:"), C.m0(C.cls(c"NSColor"), C.sel(c"secondaryLabelColor"))) }
+    put_view(view, l, Rect { x: 36.0, y, w: W - 72.0, h })
+}
+
+priv fn State.draw_welcome(mut s: State) needs { C } {
+    let step = s.welcome.step
+    let view = C.m_rect(C.m0(C.cls(c"NSView"), C.sel(c"alloc")), C.sel(c"initWithFrame:"), Rect { x: 0.0, y: 0.0, w: W, h: H })
+    let icon = C.m1(C.cls(c"NSImageView"), C.sel(c"imageViewWithImage:"), C.m1(C.cls(c"NSImage"), C.sel(c"imageNamed:"), ns("NSApplicationIcon")))
+    let _ = C.m1(icon, C.sel(c"setImageScaling:"), 3)
+    put_view(view, icon, Rect { x: (W - 80.0) / 2.0, y: 228.0, w: 80.0, h: 80.0 })
+    let key = match s.prefs.hold { 1 => "Option", 2 => "Control", _ => "Command" }
+    let (title, body, button) = match step {
+        READY => ("You're All Set", "Hold $key and press Tab to switch windows.", if s.welcome.first_run { "Choose Your Style" } else { "Done" })
+        WAITING => ("Turn On BloodTab in the List", "Find BloodTab under Accessibility in System Settings and turn it on. This window updates by itself.", "Open System Settings Again")
+        _ => ("Turn On Accessibility", "BloodTab needs this to bring the window you pick to the front. Without it, the old window often stays on top.", "Open System Settings")
+    }
+    words(view, title, 20.0, 0.3, false, 184.0, 28.0)
+    words(view, body, 13.0, 0.0, false, 122.0, 52.0)
+    let b = C.m3(C.cls(c"NSButton"), C.sel(c"buttonWithTitle:target:action:"), ns(button), s.target, C.sel(c"pick:"))
+    let _ = C.m1(b, C.sel(c"setTag:"), if step == READY { 15 } else { 8 })
+    let _ = C.m1(b, C.sel(c"setControlSize:"), 3)
+    let _ = C.m1(b, C.sel(c"setKeyEquivalent:"), ns("\r"))
+    let _ = C.m0(b, C.sel(c"sizeToFit"))
+    let r = C.m_get_rect(b, C.sel(c"frame"))
+    put_view(view, b, Rect { x: (W - r.w) / 2.0, y: 68.0, w: r.w, h: r.h })
+    if step != READY { words(view, "BloodTab never reads what you type.", 11.0, 0.0, true, 28.0, 16.0) }
+    let _ = C.m1(s.welcome.window, C.sel(c"setContentView:"), view)
+    C.drop(view)
+    s.welcome.drawn = step
+}
+
+pub fn State.show_welcome(mut s: State, step: u64) needs { C } {
+    if s.welcome.window == 0 {
+        let size = Rect { x: 0.0, y: 0.0, w: W, h: H }
+        s.welcome.window = C.m_rect_3(C.m0(C.cls(c"NSWindow"), C.sel(c"alloc")), C.sel(c"initWithContentRect:styleMask:backing:defer:"), size, 1 | 2, 2, 0)
+        let _ = C.m1(s.welcome.window, C.sel(c"setReleasedWhenClosed:"), 0)
+        let _ = C.m1(s.welcome.window, C.sel(c"setTitle:"), ns("Welcome to BloodTab"))
+        let _ = C.m0(s.welcome.window, C.sel(c"center"))
+    }
+    s.welcome.step = step
+    s.draw_welcome()
+    let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+    let _ = C.m1(s.welcome.window, C.sel(c"makeKeyAndOrderFront:"), 0)
+    if s.welcome.timer != 0 { C.timer_at(s.welcome.timer, C.now() + 0.5) }
+}
+
+/// Twice a second, only while the window is open.
+pub fn State.watch_trust(mut s: State) needs { C } {
+    let open = s.welcome.window != 0 && C.m0(s.welcome.window, C.sel(c"isVisible")) & 255 != 0
+    if C.trusted() {
+        s.welcome.had = true
+        if open && s.welcome.step != READY { s.show_welcome(READY) }
+        open = false
+    } else if open && s.welcome.drawn != s.welcome.step { s.draw_welcome() }
+    if !open { C.timer_at(s.welcome.timer, C.now() + 1000000000.0) }
+}
+
+/// Speaks up if the permission is taken away while we are running.
+pub fn State.check_trust(mut s: State) needs { C } {
+    let on = C.trusted()
+    if !on && s.welcome.had && !s.prefs.scratch { s.show_welcome(ASK) }
+    s.welcome.had = on
+}
+
+/// macOS ties the switch to one exact build. After some updates it still looks on but does nothing, so a switch that
+/// is not working is cleared first and the person gets a fresh one. Only ever our own, and never one that works.
+pub fn State.ask_permission(mut s: State) needs { C } {
+    if C.trusted() || s.prefs.scratch { return }
+    let id = C.m0(C.m0(C.cls(c"NSBundle"), C.sel(c"mainBundle")), C.sel(c"bundleIdentifier"))
+    if id != 0 {
+        let args = C.m0(C.cls(c"NSMutableArray"), C.sel(c"array"))
+        for a in [ns("reset"), ns("Accessibility"), id] { let _ = C.m1(args, C.sel(c"addObject:"), a) }
+        let task = C.m2(C.cls(c"NSTask"), C.sel(c"launchedTaskWithLaunchPath:arguments:"), ns("/usr/bin/tccutil"), args)
+        if task != 0 { let _ = C.m0(task, C.sel(c"waitUntilExit")) }
+    }
+    ask_trust()
+    let url = C.m1(C.cls(c"NSURL"), C.sel(c"URLWithString:"), ns("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"))
+    let _ = C.m1(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"openURL:"), url)
+}

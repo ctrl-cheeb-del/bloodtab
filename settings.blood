@@ -197,8 +197,8 @@ pub fn State.fill_settings(mut s: State) needs { C } {
         f.y -= 8.0
         if !trusted {
             f.name("Accessibility")
-            f.button("Allow in System Settings…", 8)
-            f.note("Adds window titles, closing and minimizing from the switcher, and picking the exact window in apps with several.")
+            f.button("Turn On…", 16)
+            f.note("Needed to bring the window you pick to the front. Also adds window titles, closing and minimizing.")
         }
         f.name("Settings")
         f.button("Reset to Defaults", 14)

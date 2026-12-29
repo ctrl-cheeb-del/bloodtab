@@ -21,6 +21,16 @@ pub fn on_tick(timer: u64, ctx: u64) {
     } }
 }
 
+/// Is the permission on yet?
+@c_fn("bt_watch")
+pub fn on_watch(timer: u64, ctx: u64) {
+    provide { std.Unsafe } { provide { C } {
+        let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
+        s.watch_trust()
+        let _ = std.hot.try_box_put<State>(ctx, move s)
+    } }
+}
+
 priv fn context(o: u64) -> u64 needs { C } {
     let ctx: u64 = 0
     let _ = C.get_ivar(o, c"ctx", mut ctx)
@@ -119,6 +129,7 @@ pub fn on_apps(this: u64, cmd: u64, note: u64) {
         // Another switcher turns Apple's switcher back on when it quits.
         if s.prefs.hold == 0 { s.f.native_switcher(false) }
         let _ = s.refresh()
+        s.check_trust()
         let _ = std.hot.try_box_put<State>(ctx, move s)
     } }
 }
@@ -129,7 +140,7 @@ pub fn on_reopen(this: u64, cmd: u64, app: u64, visible: u64) -> u8 {
     provide { std.Unsafe } { provide { C } {
         let ctx = context(this)
         let .Some(s) = std.hot.try_box_take<State>(ctx) else { return 0 }
-        s.open_settings()
+        if C.trusted() { s.open_settings() } else { s.show_welcome(ASK) }
         let _ = std.hot.try_box_put<State>(ctx, move s)
     } }
     0
@@ -256,7 +267,7 @@ pub fn main() needs { std.sys.Env } {
         let target = C.m0(C.m0(target_class, C.sel(c"alloc")), C.sel(c"init"))
         let event = C.cls(c"NSEvent")
         let s = State {
-            f, me: C.getpid(), settings: 0, titles: [], tab: std.num.min<u64>(number("tab", 0), 2), icon_side: icon_side(prefs.icon), demo: number("demo", 0), prefs: move prefs, panel: Panel.new(view_class, false), preview: Panel.new(view_class, true), apps: [], order: [], list: [], index: 0,
+            f, me: C.getpid(), settings: 0, welcome: Welcome.new(first_run), titles: [], tab: std.num.min<u64>(number("tab", 0), 2), icon_side: icon_side(prefs.icon), demo: number("demo", 0), prefs: move prefs, panel: Panel.new(view_class, false), preview: Panel.new(view_class, true), apps: [], order: [], list: [], index: 0,
             active: false, shown: false, started: 0, reread: 0, held: 0, held_at: 0, got: 0, base: 0, released: 0, stepped: 0,
             repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64(),
             repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64(),
@@ -288,6 +299,9 @@ pub fn main() needs { std.sys.Env } {
         let _ = C.m1(app, C.sel(c"setMainMenu:"), main_menu(target))
         let ready = std.hot.box_take<State>(ctx)
         ready.timer = timer
+        ready.welcome.timer = C.timer(0, C.now() + 1000000000.0, 0.5, 0, 0, Cb.watch(), TimerCtx { version: 0, info: ctx, retain: 0, release: 0, describe: 0 })
+        C.add_timer(C.main_loop(), ready.welcome.timer, C.common_modes().read())
+        ready.welcome.had = C.trusted()
         ready.bind()
         ready.show_status()
         ready.log("ready")
@@ -301,6 +315,13 @@ pub fn main() needs { std.sys.Env } {
             picture(mut ready, out)
             return
         }
+        if args.contains("--picture-welcome") {
+            ready.show_welcome(number("step", 0))
+            let soon = C.m_f64(C.cls(c"NSDate"), C.sel(c"dateWithTimeIntervalSinceNow:"), number("wait", 200).to_f64() / 1000.0)
+            let _ = C.m1(C.m0(C.cls(c"NSRunLoop"), C.sel(c"currentRunLoop")), C.sel(c"runUntilDate:"), soon)
+            save_window(ready.welcome.window, out)
+            return
+        }
         if args.contains("--picture-settings") {
             ready.open_settings()
             let soon = C.m_f64(C.cls(c"NSDate"), C.sel(c"dateWithTimeIntervalSinceNow:"), 0.5)
@@ -310,8 +331,9 @@ pub fn main() needs { std.sys.Env } {
         }
         if first_run && !ready.prefs.scratch {
             ready.prefs.save()
-            ready.open_settings()
+            if ready.welcome.had { ready.open_settings() }
         }
+        if !ready.welcome.had && !ready.prefs.scratch { ready.show_welcome(ASK) }
         if args.contains("--bench") {
             bench(mut ready)
             return

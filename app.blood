@@ -17,6 +17,7 @@ pub struct State {
     pub f: Fns
     pub me: i32
     pub settings: u64
+    pub welcome: Welcome
     pub tab: u64
     pub preview: Panel
     pub icon_side: u64
@@ -454,7 +455,7 @@ pub fn State.press(mut s: State, id: u32) needs { C, Sky, Cb, Ax } {
     if id == QUIT { let _ = C.m0(object, C.sel(c"terminate")) }
     if id == HIDE { let _ = C.m0(object, if C.m0(object, C.sel(c"isHidden")) & 255 != 0 { C.sel(c"unhide") } else { C.sel(c"hide") }) }
     if w.wid != 0 && (id == CLOSE || id == MINIMIZE) {
-        if C.trusted() { s.ask(if id == CLOSE { AX_CLOSE } else { AX_MINIMIZE }, w) } else { ask_trust() }
+        if C.trusted() { s.ask(if id == CLOSE { AX_CLOSE } else { AX_MINIMIZE }, w) } else { s.show_welcome(ASK) }
     }
 }
 

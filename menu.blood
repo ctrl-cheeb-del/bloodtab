@@ -27,6 +27,10 @@ pub fn State.fill_menu(s: State, menu: u64) needs { C } {
         s.fill_apps(menu)
         return
     }
+    if !C.trusted() {
+        let _ = item(menu, t, "Turn On Accessibility…", 16, false)
+        line(menu)
+    }
     let _ = item(menu, t, "Settings…", 13, false)
     if s.find(front_pid()) is .Some(a) {
         if s.apps[a].pid != s.me { let _ = item(menu, t, "Never Show ${text(s.apps[a].name)}", HIDE_APP + s.apps[a].pid.to_u64(), s.prefs.hides(s.apps[a].id)) }
@@ -128,7 +132,18 @@ pub fn State.picked(mut s: State, tag: u64) needs { C, Sky } {
                 s.prefs.menu_icon = !s.prefs.menu_icon
                 s.show_status()
             }
-            8 => ask_trust()
+            8 => {
+                s.ask_permission()
+                s.welcome.step = WAITING
+                // Redrawn by the timer, because this click is still inside the button it would replace.
+                C.timer_at(s.welcome.timer, C.now())
+            }
+            15 => {
+                let _ = C.m1(s.welcome.window, C.sel(c"orderOut:"), 0)
+                if s.welcome.first_run { s.open_settings() }
+                s.welcome.first_run = false
+            }
+            16 => s.show_welcome(ASK)
             10 => s.prefs.rules.minimized = !s.prefs.rules.minimized
             11 => s.prefs.rules.hidden_apps = !s.prefs.rules.hidden_apps
             12 => s.prefs.rules.other_desktops = !s.prefs.rules.other_desktops
