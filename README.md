@@ -2,112 +2,51 @@
 
 A small, fast Command-Tab for macOS, written in [Blood](https://blood-lang.org).
 
-![The Settings window, with a live preview of the switcher](docs/settings.png)
+![BloodTab's settings, with a live preview](docs/settings.png)
 
-Apple's switcher always shows Finder, even with no window open, and shows one icon per app however many windows it has. BloodTab shows one icon per window, most recent first, and leaves out apps with nothing open.
-
-## What it does
-
-- App icons, or a list of window titles
-- Size, spacing, text, selection, background, corners and theme, with a live preview
-- Choose what is listed: minimized windows, hidden apps, other desktops, apps with no windows, one icon per app, apps to never show
-- Hold Command, Option or Control, and choose how soon the icons appear
-
-| While holding the key | |
-|---|---|
-| Tab, arrows | Move |
-| Shift-Tab, `` ` `` | Back |
-| Click, Space, Return | Switch |
-| Esc | Cancel |
-| W, M | Close or minimize the window |
-| Q, H | Quit or hide the app |
-
-There are no window thumbnails.
+- One icon per window, most recent first
+- Finder stays out of the way unless it has a window open
+- Icons or a list of titles, in the size, colors and shape you like
+- Hide the apps you never want to see
 
 ## Install
 
-There is no download yet, so build it. You need an Apple Silicon Mac, Apple's command line tools and Blood 0.0.26.
+You need an Apple Silicon Mac, Apple's command line tools and Blood 0.0.26.
 
 ```sh
-./package.sh              # or: SIGN_ID=- ./package.sh   if you have no Developer ID certificate
+SIGN_ID=- ./package.sh
 cp -R build/BloodTab.app /Applications/
 open /Applications/BloodTab.app
 ```
 
-BloodTab asks for Accessibility on first launch and walks you through it. With ad hoc signing, macOS forgets that permission every time you rebuild.
+BloodTab walks you through the one permission it needs, Accessibility. If you have a Developer ID certificate, run `./package.sh` on its own, and macOS will remember that permission when you rebuild.
 
-Tested on macOS 26.6 only. It relies on private macOS functions, so a macOS update can break it. If one is missing, BloodTab says so and leaves your normal Command-Tab alone.
+Only tested on macOS 26.6. It uses private macOS functions, so an update can break it.
 
-## Privacy and security
+## Keys
 
-- **It cannot see your typing.** The shortcut is a registered hotkey, not a keyboard tap. While you hold the key, it checks whether that key and Tab or the arrows are down, and how many keys were pressed, never which.
-- **Accessibility** is used to bring a window to the front, read window titles, and close or minimize a window when you ask. Titles stay in memory.
-- **It never connects to the internet** and has no updater, analytics or crash reporting.
-- It runs one other program: Apple's `tccutil`, to clear its own Accessibility entry when that entry has stopped working.
-- `package.sh` signs with the hardened runtime, which keeps other programs from loading code into BloodTab and borrowing its permission.
+Hold Command and press Tab. While holding:
 
-Found a security problem? Please report it privately through GitHub's Security tab.
-
-## How fast
-
-Measured on an M5 Max with macOS 26.6, using real key presses.
-
-| | Median |
+| Key | |
 |---|---|
-| Tab pressed to icons on screen | 60 ms |
-| Key released to app switched | 3 ms |
-| Memory, just after launch | 17 MB |
+| Tab, arrows | Move |
+| Shift-Tab | Back |
+| Esc | Cancel |
+| W, M | Close or minimize the window |
+| Q, H | Quit or hide the app |
 
-50 of those 60 ms are on purpose: a quick tap switches without the icons flashing up. You can turn that wait off.
+## Private
 
-How:
+BloodTab can't see what you type and never connects to the internet. Accessibility is only used to bring windows forward, read their titles, and close or minimize them when you ask.
 
-- One WindowServer query returns every window on every desktop, asked fresh on each press. Other apps are never asked for the list, so a frozen one cannot slow it down.
-- Icons are drawn to pixels at launch. Showing the panel only moves layers that already exist.
-- Accessibility calls run on their own queue.
+## Fast
 
-## The code
+On an M5 Max, a switch takes about 3 ms after you let go. Icons appear after 60 ms, and 50 of those are a pause so quick taps don't flash. You can turn that off.
 
-| File | |
-|---|---|
-| `model.blood` | The rules: which windows count, their order, the layout. No system calls, and the only part with unit tests |
-| `app.blood` | One switch from key press to release, and the state between switches |
-| `windows.blood`, `ax.blood` | Reading and raising windows |
-| `panel.blood` | Drawing the switcher |
-| `settings.blood`, `welcome.blood`, `menu.blood`, `prefs.blood` | Settings, first launch, menu bar |
-| `guard.blood` | Turns Apple's Command-Tab back on if BloodTab dies |
-| `sys.blood` | Every macOS function used |
-| `diagnose.blood`, `tools/` | Ways to test it from outside |
+## Hacking
 
-### Things macOS does that took a while to find
+Start with `model.blood`, which holds the rules, and `app.blood`, which runs a switch. Test with `blood test model_tests.blood`. The scripts in `tools/` press real keys and draw every style.
 
-- **The wrong window can stay on top.** macOS sometimes makes the new app active and leaves the old window in front. After each switch BloodTab looks, and raises the window again if needed.
-- **An Accessibility switch can be on and do nothing.** It belongs to one exact signature, so a build signed differently is ignored while the switch still looks on.
-- **Closed windows look almost like minimized ones.** They stay in memory, and only two flags tell them apart. See `classify`.
-- **Hotkeys arrive in batches**, once per screen refresh, while the Command key's state is live. In a fast burst Command looks released before the last Tabs arrive. See `press_pending`.
-- **Turning off Apple's Command-Tab outlives the app that did it.** Hence the guard.
-- **`kCFRunLoopCommonModes` is compared by address.** An equal string is silently ignored.
-
-## Testing
-
-```sh
-blood test model_tests.blood   # the rules, some with random input
-tools/build.sh                 # builds the tools below
-tools/looks.sh                 # draws every style with awkward windows into build/looks
-tools/live.sh                  # real key presses, only while nobody is using the Mac
-tools/features.sh              # quit, close, minimize and click, on throwaway apps
-```
-
-`live.sh` and `features.sh` take over the keyboard for about a minute. Anything started from a terminal borrows the terminal's permissions, so the last word is always the installed app and your own hands.
-
-To look inside, run `build/bloodtab --hold-option` with `--list`, `--bench` or `--trace`. It uses Option-Tab, saves nothing, and can run beside another switcher.
-
-`./dev <mac> '<command>'` copies the source to a Mac over SSH and runs a command there.
-
-## Thanks
-
-To the [Hammerspoon](https://github.com/Hammerspoon/hammerspoon/issues/370) and [yabai](https://github.com/koekeishiya/yabai) communities, who worked out how to focus a window.
-
-## License
+Thanks to the [Hammerspoon](https://github.com/Hammerspoon/hammerspoon/issues/370) and [yabai](https://github.com/koekeishiya/yabai) communities, who worked out how to focus a window.
 
 [MIT](LICENSE)
