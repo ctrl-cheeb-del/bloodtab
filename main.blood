@@ -280,37 +280,12 @@ pub fn main() needs { std.sys.Env } {
         ready.bind()
         ready.show_status()
         ready.log("ready")
-        if args.contains("--list") {
-            ready.print_list()
-            return
-        }
-        let out = text(C.m1(C.m0(C.cls(c"NSUserDefaults"), C.sel(c"standardUserDefaults")), C.sel(c"stringForKey:"), ns("out")))
-        if out == "" { out = "/tmp/bloodtab.png" }
-        if args.contains("--picture") {
-            picture(mut ready, out)
-            return
-        }
-        if args.contains("--picture-welcome") {
-            ready.show_welcome(number("step", 0))
-            run_for(number("wait", 200).to_f64() / 1000.0)
-            save_window(ready.welcome.window, out)
-            return
-        }
-        if args.contains("--picture-settings") {
-            ready.open_settings()
-            run_for(0.5)
-            save_window(ready.settings, out)
-            return
-        }
+        if run_tool(args, mut ready) { return }
         if first_run && !ready.prefs.scratch {
             ready.prefs.save()
             if ready.welcome.had { ready.open_settings() }
         }
         if !ready.welcome.had && !ready.prefs.scratch { ready.show_welcome(ASK) }
-        if args.contains("--bench") {
-            bench(mut ready)
-            return
-        }
         let wid = number("focus", 0)
         if wid != 0 { ready.try_focus(wid.to_u32()) }
         std.hot.box_put<State>(ctx, move ready)

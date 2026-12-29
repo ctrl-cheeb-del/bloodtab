@@ -1,0 +1,98 @@
+/// Ways to look inside from a terminal. Nothing here runs in normal use.
+namespace bloodtab
+
+/// Runs the tool the arguments ask for, if any. Add `--hold-option` to try them beside another switcher.
+pub fn run_tool(args: Vec<str>, mut s: State) -> bool needs { C, Sky, Cb, Ax } {
+    let out = text(C.m1(C.m0(C.cls(c"NSUserDefaults"), C.sel(c"standardUserDefaults")), C.sel(c"stringForKey:"), ns("out")))
+    if out == "" { out = "bloodtab.png" }
+    if args.contains("--list") { s.print_list() }
+    else if args.contains("--bench") { bench(mut s) }
+    else if args.contains("--picture") { picture(mut s, out) }
+    else if args.contains("--picture-settings") {
+        s.open_settings()
+        run_for(0.5)
+        save_window(s.settings, out)
+    } else if args.contains("--picture-welcome") {
+        s.show_welcome(number("step", ASK))
+        run_for(0.2)
+        save_window(s.welcome.window, out)
+    } else { return false }
+    true
+}
+
+/// `bloodtab --bench`: how long each part of a switch takes, without switching anything.
+pub fn bench(mut s: State) needs { C, Sky, Cb, Ax } {
+    let list: Vec<u64> = []
+    let show: Vec<u64> = []
+    for _ in 0..200 {
+        let pool = C.pool_push()
+        let a = C.ticks()
+        let _ = s.refresh()
+        s.build()
+        let b = C.ticks()
+        s.paint()
+        s.panel.select(s.list.len(), 0, ns("BloodTab"), s.prefs)
+        s.panel.show()
+        let c = C.ticks()
+        s.panel.hide()
+        C.pool_pop(pool)
+        list.push(micros(b - a))
+        show.push(micros(c - b))
+    }
+    list.sort()
+    show.sort()
+    s.trace = true
+    s.log("${s.list.len()} windows; list median ${list[100]}us p99 ${list[197]}us; show median ${show[100]}us p99 ${show[197]}us")
+}
+
+/// `bloodtab --picture`: saves what the panel looks like to `-out`, or ./bloodtab.png. No screen recording permission needed for our own window.
+pub fn picture(mut s: State, out: str) needs { C, Sky, Cb, Ax } {
+    let _ = s.refresh()
+    s.build()
+    s.index = first_pick(s.list.len(), true, false)
+    s.reveal()
+    save_window(s.panel.window, out)
+    s.finish(false)
+}
+
+pub fn save_window(window: u64, path: str) needs { C } {
+    let inf = std.f64.INFINITY
+    let image = C.screenshot(Rect { x: inf, y: inf, w: 0.0, h: 0.0 }, 8, C.m0(window, C.sel(c"windowNumber")).to_u32(), 0)
+    if image == 0 { return }
+    let rep = C.m1(C.m0(C.cls(c"NSBitmapImageRep"), C.sel(c"alloc")), C.sel(c"initWithCGImage:"), image)
+    let png = C.m2(rep, C.sel(c"representationUsingType:properties:"), 4, C.m0(C.cls(c"NSDictionary"), C.sel(c"dictionary")))
+    let _ = C.m2(png, C.sel(c"writeToFile:atomically:"), ns(path), 1)
+}
+
+/// `bloodtab -focus WID`: one switch without the keyboard, and what is on top afterwards.
+pub fn State.try_focus(mut s: State, wid: u32) needs { C, Sky, Cb, Ax } {
+    s.trace = true
+    let _ = s.refresh()
+    s.build()
+    let at = index_of(s.list.view_of(), wid)
+    if at == std.u64.MAX { return }
+    s.log("trusted ${C.trusted()}")
+    s.switch_to(s.list[at])
+}
+
+/// `bloodtab --list`: what Cmd+Tab would show right now.
+pub fn State.print_list(mut s: State) needs { C, Sky } {
+    let front = s.refresh()
+    s.build()
+    s.trace = true
+    for w in s.list {
+        let name = if s.find(w.pid) is .Some(a) { text(s.apps[a].name) } else { "?" }
+        s.log("$name wid ${w.wid}${if w.wid == front { " focused" } else { "" }}${if w.minimized { " parked" } else { "" }}")
+    }
+}
+
+/// Made-up windows with names meant to break the layout.
+pub fn State.build_demo(mut s: State) needs { C } {
+    let novel = "Quarterly numbers "
+    // Real empty titles never get this far: the app's name is shown instead.
+    for _ in 0..9 { novel = "$novel$novel" }
+    let names = ["Inbox (12,481) - a window title that keeps going well past anything that could ever fit on one line of this panel", "x", "日本語のとても長いウィンドウタイトル、折り返しなしで", "مرحبا بالعالم نافذة طويلة", "Two\nlines\r\n\tand tabs", "👩‍👩‍👧‍👦🩸🏴󠁧󠁢󠁥󠁮󠁧󠁿 emoji", "Antidisestablishmentarianism_without_a_single_space_or_break_anywhere_in_the_whole_name.txt", "photo\u{202E}gpj.exe", novel]
+    if s.titles.is_empty() { for i in 0..s.demo { s.titles.push(Title { wid: 900000 + i.to_u32(), name: C.retain(ns(clean(names[i % names.len()]))) }) } }
+    s.list.clear()
+    for i in 0..s.demo { s.list.push(Win { wid: 900000 + i.to_u32(), pid: s.apps[i % s.apps.len()].pid, z: 0, minimized: false }) }
+}
