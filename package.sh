@@ -37,6 +37,6 @@ build/icon build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 
 # The hardened runtime keeps other programs from loading code into BloodTab and borrowing its Accessibility permission.
-codesign --force --options runtime --sign "$SIGN_ID" "$app"
+codesign --force --options runtime --sign "$SIGN_ID" "$app" || { rm -rf "$app"; echo "Signing failed. Over SSH your key is locked: use a normal Terminal." >&2; exit 1; }
 codesign --verify --strict "$app"
 echo "Built $app, signed with: $SIGN_ID"
