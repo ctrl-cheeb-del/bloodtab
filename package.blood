@@ -6,8 +6,8 @@ Package {
         symbols: [
             "@indirect", "dlopen", "dlsym", "mach_absolute_time", "write", "pipe", "fork", "read", "dup2", "close", "execv", "_exit", "setsid", "getpid", "proc_pidpath",
             "objc_*", "sel_registerName", "class_addMethod", "class_addIvar", "object_setInstanceVariable", "object_getInstanceVariable",
-            "CF*", "kCFRunLoopCommonModes", "CG*", "CA*", "AX*", "_AX*", "dispatch_*", "_dispatch_main_q",
-            "RegisterEventHotKey", "UnregisterEventHotKey", "InstallEventHandler", "GetEventDispatcherTarget", "GetEventParameter", "GetEventKind", "GetProcessForPID",
+            "CF*", "kCFRunLoopCommonModes", "CG*", "AX*", "_AX*", "dispatch_*", "_dispatch_main_q",
+            "RegisterEventHotKey", "UnregisterEventHotKey", "InstallEventHandler", "GetEventDispatcherTarget", "GetEventParameter", "GetProcessForPID",
             "bt_*",
         ]
         macos: Link { frameworks: ["AppKit", "Carbon", "QuartzCore", "ApplicationServices", "ServiceManagement"] }

@@ -68,7 +68,7 @@ pub fn State.show_status(mut s: State) needs { C } {
     s.status = C.retain(C.m_f64(bar, C.sel(c"statusItemWithLength:"), -2.0))
     let image = C.m2(C.cls(c"NSImage"), C.sel(c"imageWithSystemSymbolName:accessibilityDescription:"), ns("drop.fill"), ns("BloodTab"))
     let _ = C.m1(C.m0(s.status, C.sel(c"button")), C.sel(c"setImage:"), image)
-    let menu = C.m0(C.m0(C.cls(c"NSMenu"), C.sel(c"alloc")), C.sel(c"init"))
+    let menu = make(c"NSMenu")
     let _ = C.m1(menu, C.sel(c"setDelegate:"), s.target)
     let _ = C.m1(s.status, C.sel(c"setMenu:"), menu)
     C.drop(menu)
@@ -84,9 +84,9 @@ pub fn State.resized(mut s: State, points: u64, done: bool) needs { C } {
 
 /// Lets Cmd+W and Cmd+Q work in the Settings window.
 pub fn main_menu(target: u64) -> u64 needs { C } {
-    let bar = C.m0(C.m0(C.cls(c"NSMenu"), C.sel(c"alloc")), C.sel(c"init"))
-    let holder = C.m0(C.m0(C.cls(c"NSMenuItem"), C.sel(c"alloc")), C.sel(c"init"))
-    let menu = C.m0(C.m0(C.cls(c"NSMenu"), C.sel(c"alloc")), C.sel(c"init"))
+    let bar = make(c"NSMenu")
+    let holder = make(c"NSMenuItem")
+    let menu = make(c"NSMenu")
     let _ = C.m3(menu, C.sel(c"addItemWithTitle:action:keyEquivalent:"), ns("Close"), C.sel(c"performClose:"), ns("w"))
     let quit = C.m3(menu, C.sel(c"addItemWithTitle:action:keyEquivalent:"), ns("Quit BloodTab"), C.sel(c"pick:"), ns("q"))
     let _ = C.m1(quit, C.sel(c"setTarget:"), target)

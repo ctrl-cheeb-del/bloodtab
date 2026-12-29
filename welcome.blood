@@ -72,14 +72,14 @@ pub fn State.show_welcome(mut s: State, step: u64) needs { C } {
     }
     s.welcome.step = step
     s.draw_welcome()
-    let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+    come_forward()
     let _ = C.m1(s.welcome.window, C.sel(c"makeKeyAndOrderFront:"), 0)
     if s.welcome.timer != 0 { C.timer_at(s.welcome.timer, C.now() + 0.5) }
 }
 
 /// Twice a second, only while the window is open.
 pub fn State.watch_trust(mut s: State) needs { C } {
-    let open = s.welcome.window != 0 && C.m0(s.welcome.window, C.sel(c"isVisible")) & 255 != 0
+    let open = s.welcome.window != 0 && yes(s.welcome.window, c"isVisible")
     if C.trusted() {
         s.welcome.had = true
         if open && s.welcome.step != READY { s.show_welcome(READY) }
@@ -101,12 +101,12 @@ pub fn State.ask_permission(mut s: State) needs { C } {
     if C.trusted() || s.prefs.scratch { return }
     let id = C.m0(C.m0(C.cls(c"NSBundle"), C.sel(c"mainBundle")), C.sel(c"bundleIdentifier"))
     if id != 0 {
-        let args = C.m0(C.cls(c"NSMutableArray"), C.sel(c"array"))
+        let args = new_list()
         for a in [ns("reset"), ns("Accessibility"), id] { let _ = C.m1(args, C.sel(c"addObject:"), a) }
         let task = C.m2(C.cls(c"NSTask"), C.sel(c"launchedTaskWithLaunchPath:arguments:"), ns("/usr/bin/tccutil"), args)
         if task != 0 { let _ = C.m0(task, C.sel(c"waitUntilExit")) }
     }
     ask_trust()
     let url = C.m1(C.cls(c"NSURL"), C.sel(c"URLWithString:"), ns("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"))
-    let _ = C.m1(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"openURL:"), url)
+    let _ = C.m1(workspace(), C.sel(c"openURL:"), url)
 }

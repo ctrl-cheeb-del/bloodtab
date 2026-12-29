@@ -96,7 +96,7 @@ pub fn Prefs.save(p: Prefs) needs { C } {
     put("showOtherDesktops", bit(p.rules.other_desktops))
     put("oneIconPerApp", bit(p.per_app))
     put("menuBarIcon", bit(p.menu_icon))
-    let list = C.m0(C.cls(c"NSMutableArray"), C.sel(c"array"))
+    let list = new_list()
     for id in p.hidden { let _ = C.m1(list, C.sel(c"addObject:"), ns(id)) }
     let _ = C.m2(defaults(), C.sel(c"setObject:forKey:"), list, ns("hiddenApps"))
 }

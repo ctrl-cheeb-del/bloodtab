@@ -221,3 +221,21 @@ pub fn program_name(pid: i32) -> str needs { C } {
     let parts = path.split("/")
     parts[parts.len() - 1].clone()
 }
+
+pub fn shared_app() -> u64 needs { C } { C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")) }
+pub fn workspace() -> u64 needs { C } { C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")) }
+pub fn new_list() -> u64 needs { C } { C.m0(C.cls(c"NSMutableArray"), C.sel(c"array")) }
+
+/// `[[Class alloc] init]`: the caller owns it.
+pub fn make(class: std.ffi.CStr) -> u64 needs { C } { C.m0(C.m0(C.cls(class), C.sel(c"alloc")), C.sel(c"init")) }
+
+/// Asks a yes or no question. Only the low byte of the answer means anything.
+pub fn yes(o: u64, question: std.ffi.CStr) -> bool needs { C } { C.m0(o, C.sel(question)) & 255 != 0 }
+
+pub fn come_forward() needs { C } { let _ = C.m1(shared_app(), C.sel(c"activateIgnoringOtherApps:"), 1) }
+
+/// Lets the app's own events run for a while, for tools that then exit.
+pub fn run_for(seconds: f64) needs { C } {
+    let until = C.m_f64(C.cls(c"NSDate"), C.sel(c"dateWithTimeIntervalSinceNow:"), seconds)
+    let _ = C.m1(C.m0(C.cls(c"NSRunLoop"), C.sel(c"currentRunLoop")), C.sel(c"runUntilDate:"), until)
+}

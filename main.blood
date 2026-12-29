@@ -71,7 +71,7 @@ pub fn on_pick(this: u64, cmd: u64, sender: u64) {
     provide { std.Unsafe } { provide { C, Sky, Cb, Ax, Os } {
         let ctx = context(this)
         if is_a(sender, C.cls(c"NSSlider")) {
-            let event = C.m0(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"currentEvent"))
+            let event = C.m0(shared_app(), C.sel(c"currentEvent"))
             let dragging = event != 0 && (C.m0(event, C.sel(c"type")) == 6 || C.m0(event, C.sel(c"type")) == 1)
             let points = C.m0(sender, C.sel(c"integerValue"))
             let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
@@ -92,7 +92,7 @@ pub fn on_pick(this: u64, cmd: u64, sender: u64) {
         }
         if tag == 9 { s.give_back() }
         let _ = std.hot.try_box_put<State>(ctx, move s)
-        if tag == 9 { let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"terminate:"), 0) }
+        if tag == 9 { let _ = C.m1(shared_app(), C.sel(c"terminate:"), 0) }
     } }
 }
 
@@ -170,7 +170,7 @@ pub fn on_ax_done(raw: u64) {
 }
 
 priv fn learn_all(mut s: State) needs { C } {
-    let all = C.m0(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"runningApplications"))
+    let all = C.m0(workspace(), C.sel(c"runningApplications"))
     for i in 0..C.count(all) {
         let app = C.at(all, i)
         if C.m0(app, C.sel(c"activationPolicy")) == 0 { let _ = s.learn(C.m0(app, C.sel(c"processIdentifier")).to_i32()) }
@@ -196,8 +196,8 @@ priv fn make_classes() -> (u64, u64) needs { C, Cb } {
 
 /// Better than crashing, and it happens before Apple's own switcher is touched.
 priv fn say_unsupported() needs { C } {
-    let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
-    let alert = C.m0(C.m0(C.cls(c"NSAlert"), C.sel(c"alloc")), C.sel(c"init"))
+    come_forward()
+    let alert = make(c"NSAlert")
     let _ = C.m1(alert, C.sel(c"setMessageText:"), ns("BloodTab does not work on this version of macOS yet"))
     let _ = C.m1(alert, C.sel(c"setInformativeText:"), ns("Your normal Command-Tab has not been changed."))
     let _ = C.m0(alert, C.sel(c"runModal"))
@@ -208,12 +208,12 @@ priv fn say_unsupported() needs { C } {
 priv fn offer_to_quit_other() needs { C } {
     let found = C.m1(C.cls(c"NSRunningApplication"), C.sel(c"runningApplicationsWithBundleIdentifier:"), ns("com.example.switcher"))
     if C.count(found) == 0 { return }
-    let alert = C.m0(C.m0(C.cls(c"NSAlert"), C.sel(c"alloc")), C.sel(c"init"))
+    let alert = make(c"NSAlert")
     let _ = C.m1(alert, C.sel(c"setMessageText:"), ns("Another switcher is running too"))
     let _ = C.m1(alert, C.sel(c"setInformativeText:"), ns("Both apps would answer the same shortcut."))
     let _ = C.m1(alert, C.sel(c"addButtonWithTitle:"), ns("Quit Another switcher"))
     let _ = C.m1(alert, C.sel(c"addButtonWithTitle:"), ns("Keep Both"))
-    let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+    come_forward()
     if C.m0(alert, C.sel(c"runModal")) == 1000 {
         for i in 0..C.count(found) { let _ = C.m0(C.at(found, i), C.sel(c"terminate")) }
     }
@@ -231,7 +231,7 @@ pub fn main() needs { std.sys.Env } {
             stand_guard(f)
             return
         }
-        let app = C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication"))
+        let app = shared_app()
         let _ = C.m1(app, C.sel(c"setActivationPolicy:"), 1)
         let beside = args.contains("--hold-option")
         let first_run = never_saved()
@@ -263,7 +263,7 @@ pub fn main() needs { std.sys.Env } {
         C.add_timer(C.main_loop(), timer, C.common_modes().read())
         let handler: u64 = 0
         let _ = C.handler(C.target(), Cb.hotkey(), 1, [EventSpec { class: 0x6B657962, kind: 5 }], ctx, mut handler)
-        let center = C.m0(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"notificationCenter"))
+        let center = C.m0(workspace(), C.sel(c"notificationCenter"))
         for name in ["NSWorkspaceDidLaunchApplicationNotification", "NSWorkspaceDidTerminateApplicationNotification", "NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceActiveSpaceDidChangeNotification", "NSWorkspaceDidWakeNotification"] {
             let _ = C.m4(center, C.sel(c"addObserver:selector:name:object:"), target, C.sel(c"apps:"), ns(name), 0)
         }
@@ -292,15 +292,13 @@ pub fn main() needs { std.sys.Env } {
         }
         if args.contains("--picture-welcome") {
             ready.show_welcome(number("step", 0))
-            let soon = C.m_f64(C.cls(c"NSDate"), C.sel(c"dateWithTimeIntervalSinceNow:"), number("wait", 200).to_f64() / 1000.0)
-            let _ = C.m1(C.m0(C.cls(c"NSRunLoop"), C.sel(c"currentRunLoop")), C.sel(c"runUntilDate:"), soon)
+            run_for(number("wait", 200).to_f64() / 1000.0)
             save_window(ready.welcome.window, out)
             return
         }
         if args.contains("--picture-settings") {
             ready.open_settings()
-            let soon = C.m_f64(C.cls(c"NSDate"), C.sel(c"dateWithTimeIntervalSinceNow:"), 0.5)
-            let _ = C.m1(C.m0(C.cls(c"NSRunLoop"), C.sel(c"currentRunLoop")), C.sel(c"runUntilDate:"), soon)
+            run_for(0.5)
             save_window(ready.settings, out)
             return
         }
@@ -317,8 +315,7 @@ pub fn main() needs { std.sys.Env } {
         if wid != 0 { ready.try_focus(wid.to_u32()) }
         std.hot.box_put<State>(ctx, move ready)
         if wid != 0 {
-            let soon = C.m_f64(C.cls(c"NSDate"), C.sel(c"dateWithTimeIntervalSinceNow:"), 0.6)
-            let _ = C.m1(C.m0(C.cls(c"NSRunLoop"), C.sel(c"currentRunLoop")), C.sel(c"runUntilDate:"), soon)
+            run_for(0.6)
             return
         }
         let _ = C.m0(app, C.sel(c"run"))

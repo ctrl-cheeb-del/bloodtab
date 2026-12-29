@@ -154,7 +154,7 @@ pub fn State.learn(mut s: State, pid: i32) -> Option<u64> needs { C } {
 pub fn State.forget_dead(mut s: State) needs { C } {
     let i: u64 = 0
     while i < s.apps.len() {
-        if C.m0(s.apps[i].object, C.sel(c"isTerminated")) & 255 != 0 {
+        if yes(s.apps[i].object, c"isTerminated") {
             C.drop(s.apps[i].object)
             C.drop(s.apps[i].name)
             if s.apps[i].icon != 0 { C.free_image(s.apps[i].icon) }
@@ -164,7 +164,7 @@ pub fn State.forget_dead(mut s: State) needs { C } {
 }
 
 pub fn front_pid() -> i32 needs { C } {
-    let app = C.m0(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"frontmostApplication"))
+    let app = C.m0(workspace(), C.sel(c"frontmostApplication"))
     if app == 0 { 0 } else { C.m0(app, C.sel(c"processIdentifier")).to_i32() }
 }
 
@@ -211,7 +211,7 @@ priv fn State.build(mut s: State) needs { C } {
     for i in 0..s.order.len() {
         let w = s.order[i]
         let .Some(a) = s.learn(w.pid) else { continue }
-        let app_hidden = w.minimized && C.m0(s.apps[a].object, C.sel(c"isHidden")) & 255 != 0
+        let app_hidden = w.minimized && yes(s.apps[a].object, c"isHidden")
         if !s.prefs.hides(s.apps[a].id) && s.prefs.rules.keep(w, app_hidden) { out.push(w) }
     }
     if s.prefs.per_app { out = one_per_app(out.view_of()) }
@@ -330,7 +330,7 @@ priv fn State.switch_to(mut s: State, w: Win) needs { C, Sky, Cb, Ax } {
         return
     }
     if w.pid == s.me {
-        let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+        come_forward()
         let _ = C.m1(s.settings, C.sel(c"makeKeyAndOrderFront:"), 0)
     }
     s.switched_to = w.wid
@@ -342,7 +342,7 @@ priv fn State.switch_to(mut s: State, w: Win) needs { C, Sky, Cb, Ax } {
     s.lifted = s.switched_at
     C.timer_at(s.timer, C.now())
     if w.minimized {
-        if C.m0(object, C.sel(c"isHidden")) & 255 != 0 {
+        if yes(object, c"isHidden") {
             let _ = C.m0(object, C.sel(c"unhide"))
         } else if C.trusted() { s.ask(AX_RAISE, w) } else { reopen(object) }
     }
@@ -389,7 +389,7 @@ priv fn State.await_window(mut s: State) needs { C, Sky, Cb, Ax } {
 
 /// Same as clicking the Dock icon: the app makes or restores a window itself.
 priv fn reopen(object: u64) needs { C } {
-    let _ = C.m1(C.m0(C.cls(c"NSWorkspace"), C.sel(c"sharedWorkspace")), C.sel(c"openURL:"), C.m0(object, C.sel(c"bundleURL")))
+    let _ = C.m1(workspace(), C.sel(c"openURL:"), C.m0(object, C.sel(c"bundleURL")))
 }
 
 priv fn State.ask(s: State, op: u32, w: Win) needs { Ax, Cb } {
@@ -458,7 +458,7 @@ pub fn State.press(mut s: State, id: u32) needs { C, Sky, Cb, Ax } {
     let .Some(a) = s.find(w.pid) else { return }
     let object = s.apps[a].object
     if id == QUIT { let _ = C.m0(object, C.sel(c"terminate")) }
-    if id == HIDE { let _ = C.m0(object, if C.m0(object, C.sel(c"isHidden")) & 255 != 0 { C.sel(c"unhide") } else { C.sel(c"hide") }) }
+    if id == HIDE { let _ = C.m0(object, if yes(object, c"isHidden") { C.sel(c"unhide") } else { C.sel(c"hide") }) }
     if w.wid != 0 && (id == CLOSE || id == MINIMIZE) {
         if C.trusted() { s.ask(if id == CLOSE { AX_CLOSE } else { AX_MINIMIZE }, w) } else { s.show_welcome(ASK) }
     }

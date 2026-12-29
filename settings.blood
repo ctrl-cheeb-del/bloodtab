@@ -58,7 +58,7 @@ priv fn Form.popup(mut f: Form, title: str, first: u64, options: [str], chosen: 
 }
 
 priv fn segments(target: u64, first: u64, options: [str], chosen: u64) -> u64 needs { C } {
-    let b = C.m0(C.m0(C.cls(c"NSSegmentedControl"), C.sel(c"alloc")), C.sel(c"init"))
+    let b = make(c"NSSegmentedControl")
     let _ = C.m1(b, C.sel(c"setSegmentCount:"), options.len())
     for i in 0..options.len() { let _ = C.m2(b, C.sel(c"setLabel:forSegment:"), ns(options[i]), i) }
     let _ = C.m1(b, C.sel(c"setSegmentDistribution:"), 2)
@@ -98,7 +98,7 @@ priv fn Form.button(mut f: Form, title: str, tag: u64) needs { C } {
 /// The size, by slider, so any size between tiny and huge works.
 priv fn Form.size(mut f: Form, points: u64) needs { C } {
     f.name("Size")
-    let b = C.m0(C.m0(C.cls(c"NSSlider"), C.sel(c"alloc")), C.sel(c"init"))
+    let b = make(c"NSSlider")
     let _ = C.m_f64(b, C.sel(c"setMinValue:"), 48.0)
     let _ = C.m_f64(b, C.sel(c"setMaxValue:"), 256.0)
     let _ = C.m_f64(b, C.sel(c"setDoubleValue:"), points.to_f64())
@@ -115,7 +115,7 @@ priv fn backdrop() -> u64 needs { C } {
     let v = C.m_rect(C.m0(C.cls(c"NSView"), C.sel(c"alloc")), C.sel(c"initWithFrame:"), Rect { x: 0.0, y: 0.0, w: PREVIEW_W, h: PREVIEW_H })
     let _ = C.m1(v, C.sel(c"setWantsLayer:"), 1)
     let g = C.m0(C.cls(c"CAGradientLayer"), C.sel(c"layer"))
-    let colors = C.m0(C.cls(c"NSMutableArray"), C.sel(c"array"))
+    let colors = new_list()
     for c in [C.color(0.16, 0.29, 0.58, 1.0), C.color(0.52, 0.33, 0.62, 1.0), C.color(0.93, 0.56, 0.45, 1.0)] {
         let _ = C.m1(colors, C.sel(c"addObject:"), c)
         C.release(c)
@@ -136,10 +136,10 @@ pub fn State.open_settings(mut s: State) needs { C } {
         let _ = C.m1(s.settings, C.sel(c"setReleasedWhenClosed:"), 0)
         let _ = C.m1(s.settings, C.sel(c"setTitle:"), ns("BloodTab Settings"))
     }
-    let showing = C.m0(s.settings, C.sel(c"isVisible")) & 255 != 0
+    let showing = yes(s.settings, c"isVisible")
     s.fill_settings()
     if !showing { let _ = C.m0(s.settings, C.sel(c"center")) }
-    let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+    come_forward()
     let _ = C.m1(s.settings, C.sel(c"makeKeyAndOrderFront:"), 0)
 }
 
