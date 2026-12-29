@@ -96,7 +96,7 @@ pub fn main_menu(target: u64) -> u64 needs { C } {
     bar
 }
 
-pub fn State.picked(mut s: State, tag: u64) needs { C, Sky } {
+pub fn State.picked(mut s: State, tag: u64) needs { C, Sky, Os } {
     if tag >= HIDE_APP {
         if s.find((tag - HIDE_APP).to_i32()) is .Some(a) { s.prefs.toggle_app(s.apps[a].id) }
     } else if tag >= SHOW_AGAIN {

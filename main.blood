@@ -68,7 +68,7 @@ priv fn is_a(o: u64, class: u64) -> bool needs { C } { C.m1(o, C.sel(c"isKindOfC
 
 @c_fn("bt_pick")
 pub fn on_pick(this: u64, cmd: u64, sender: u64) {
-    provide { std.Unsafe } { provide { C, Sky, Cb, Ax } {
+    provide { std.Unsafe } { provide { C, Sky, Cb, Ax, Os } {
         let ctx = context(this)
         if is_a(sender, C.cls(c"NSSlider")) {
             let event = C.m0(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"currentEvent"))
@@ -127,7 +127,7 @@ pub fn on_apps(this: u64, cmd: u64, note: u64) {
         s.forget_dead()
         learn_all(mut s)
         // Another switcher turns Apple's switcher back on when it quits.
-        if s.prefs.hold == 0 { s.f.native_switcher(false) }
+        if s.took_native { s.f.native_switcher(false) }
         let _ = s.refresh()
         s.check_trust()
         let _ = std.hot.try_box_put<State>(ctx, move s)
@@ -175,39 +175,6 @@ priv fn learn_all(mut s: State) needs { C } {
         let app = C.at(all, i)
         if C.m0(app, C.sel(c"activationPolicy")) == 0 { let _ = s.learn(C.m0(app, C.sel(c"processIdentifier")).to_i32()) }
     }
-}
-
-/// Waits for the app to be gone, however it went, then gives Apple's Cmd+Tab back.
-priv fn start_guard() needs { C, Os } {
-    let fds: [i32; 2] = [0; 2]
-    if Os.pipe(mut fds) != 0 { return }
-    let path: [u8; 4096] = [0; 4096]
-    let n = Os.path(C.getpid(), mut path)
-    if n <= 0 { return }
-    provide { std.mem.Arena } {
-        let exe = std.ffi.CStr.from_bytes(path[..n.to_u64()]) catch { std.Malformed { .. } => return }
-        let argv: [u64; 3] = [exe.as_ptr(), c"--guard".as_ptr(), 0]
-        if Os.fork() == 0 {
-            let _ = Os.setsid()
-            let _ = Os.dup2(fds[0], 0)
-            let _ = Os.close(fds[1])
-            let _ = Os.execv(exe, argv)
-            Os.exit(1)
-        }
-    }
-    let _ = Os.close(fds[0])
-}
-
-priv extern service Os {
-    fn pipe(@ptr mut fds: [i32]) -> i32 = "pipe"
-    fn fork() -> i32 = "fork"
-    fn setsid() -> i32 = "setsid"
-    fn dup2(a: i32, b: i32) -> i32 = "dup2"
-    fn close(a: i32) -> i32 = "close"
-    fn execv(path: std.ffi.CStr, @ptr argv: [u64]) -> i32 = "execv"
-    fn exit(code: i32) = "_exit"
-    fn read(fd: i32, mut b: [u8]) -> i64 = "read"
-    fn path(pid: i32, mut b: [u8]) -> i32 = "proc_pidpath"
 }
 
 priv fn make_classes() -> (u64, u64) needs { C, Cb } {
@@ -261,9 +228,7 @@ pub fn main() needs { std.sys.Env } {
             return
         }
         if args.contains("--guard") {
-            let b: [u8; 8] = [0; 8]
-            while Os.read(0, mut b) > 0 {}
-            f.native_switcher(true)
+            stand_guard(f)
             return
         }
         let app = C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication"))
@@ -272,10 +237,7 @@ pub fn main() needs { std.sys.Env } {
         let first_run = never_saved()
         let prefs = Prefs.load(beside || args.contains("--scratch"))
         if beside { prefs.hold = 1 }
-        if prefs.hold == 0 {
-            if !args.contains("--no-alert") { offer_to_quit_other() }
-            start_guard()
-        }
+        if prefs.hold == 0 && !args.contains("--no-alert") { offer_to_quit_other() }
         let (view_class, target_class) = make_classes()
         let target = C.m0(C.m0(target_class, C.sel(c"alloc")), C.sel(c"init"))
         let event = C.cls(c"NSEvent")
@@ -285,7 +247,7 @@ pub fn main() needs { std.sys.Env } {
             repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64(),
             repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64(),
             switched_to: 0, switched_at: 0, awaited: 0, returning: false, lifts: 0, lifted: 0, title_for: 0, timer: 0, main_keys: [], extra_keys: [],
-            worker: Ax.queue(c"bloodtab.accessibility", 0), target, status: 0, trace: args.contains("--trace"), took_native: false,
+            worker: Ax.queue(c"bloodtab.accessibility", 0), target, status: 0, trace: args.contains("--trace"), took_native: false, guarded: false,
         }
         s.panel.dress(s.prefs)
         learn_all(mut s)

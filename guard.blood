@@ -1,0 +1,44 @@
+/// Turning off Apple's Cmd+Tab outlives the process that did it. So a second copy of the app waits for the first to be
+/// gone, however it went, and turns it back on.
+namespace bloodtab
+
+pub extern service Os {
+    fn pipe(@ptr mut fds: [i32]) -> i32 = "pipe"
+    fn fork() -> i32 = "fork"
+    fn setsid() -> i32 = "setsid"
+    fn dup2(a: i32, b: i32) -> i32 = "dup2"
+    fn close(a: i32) -> i32 = "close"
+    fn execv(path: std.ffi.CStr, @ptr argv: [u64]) -> i32 = "execv"
+    fn exit(code: i32) = "_exit"
+    fn read(fd: i32, mut b: [u8]) -> i64 = "read"
+}
+
+/// Only the app holds the writing end of the pipe, so the guard's read ends when the app does.
+pub fn start_guard() -> bool needs { C, Os } {
+    let path: [u8; 4096] = [0; 4096]
+    let n = C.path_of(C.getpid(), mut path)
+    let fds: [i32; 2] = [0; 2]
+    if n <= 0 || Os.pipe(mut fds) != 0 { return false }
+    let child: i32 = provide { std.mem.Arena } {
+        // Everything that allocates happens before the fork.
+        let exe = std.ffi.CStr.from_bytes(path[..n.to_u64()]) catch { std.Malformed { .. } => c"" }
+        let argv: [u64; 3] = [exe.as_ptr(), c"--guard".as_ptr(), 0]
+        let pid = Os.fork()
+        if pid == 0 {
+            let _ = Os.setsid()
+            let _ = Os.dup2(fds[0], 0)
+            let _ = Os.close(fds[1])
+            let _ = Os.execv(exe, argv)
+            Os.exit(1)
+        }
+        pid
+    }
+    let _ = Os.close(fds[0])
+    child > 0
+}
+
+pub fn stand_guard(f: Fns) needs { Os, Sky } {
+    let b: [u8; 8] = [0; 8]
+    while Os.read(0, mut b) > 0 {}
+    f.native_switcher(true)
+}

@@ -63,6 +63,7 @@ pub struct State {
     pub trace: bool
     /// We turned Apple's switcher off, so it is ours to turn back on.
     pub took_native: bool
+    pub guarded: bool
 }
 
 pub const NEXT: u32 = 1
@@ -104,12 +105,16 @@ pub fn State.give_back(mut s: State) needs { Sky } {
 }
 
 /// Tab and Shift+Tab, always on. Called again when the hold key changes.
-pub fn State.bind(mut s: State) needs { C, Sky } {
+pub fn State.bind(mut s: State) needs { C, Sky, Os } {
     for k in s.main_keys { if k != 0 { let _ = C.unhotkey(k) } }
     s.main_keys.clear()
     if s.prefs.hold == 0 {
-        s.f.native_switcher(false)
-        s.took_native = true
+        if !s.guarded { s.guarded = start_guard() }
+        // Without a guard a crash would leave the Mac with no Cmd+Tab at all.
+        if s.guarded {
+            s.f.native_switcher(false)
+            s.took_native = true
+        }
     } else { s.give_back() }
     let m = hold_carbon(s.prefs.hold)
     s.main_keys.push(register(KEY_TAB, m, NEXT))
