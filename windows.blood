@@ -34,7 +34,12 @@ priv fn scan(f: Fns, spaces: u64, opts: u32, visible: bool, mut out: Vec<Win>) n
     let n = C.count(wids)
     if n > 0 {
         let q = Sky.query(f.query, f.cid, wids, n.to_i32())
-        let it = Sky.iter(f.iter, q)
+        let it = if q == 0 { 0 } else { Sky.iter(f.iter, q) }
+        if it == 0 {
+            if q != 0 { C.release(q) }
+            C.release(wids)
+            return
+        }
         while Sky.next(f.next, it) != 0 {
             let pid = Sky.as_i32(f.pid, it)
             let b = Sky.bounds(f.bounds, it)
@@ -43,7 +48,7 @@ priv fn scan(f: Fns, spaces: u64, opts: u32, visible: bool, mut out: Vec<Win>) n
             let wid = Sky.as_i32(f.wid, it).to_u32()
             if index_of(out.view_of(), wid) != std.u64.MAX { continue }
             let z: u32 = if visible { out.len().to_u32() } else { OFFSCREEN }
-            out.push(Win { wid, pid, z, minimized: kind == Kind.Parked, x: b.x.to_i32(), y: b.y.to_i32(), w: b.w.to_i32(), h: b.h.to_i32() })
+            out.push(Win { wid, pid, z, minimized: kind == Kind.Parked, x: sane(b.x), y: sane(b.y), w: sane(b.w), h: sane(b.h) })
         }
         C.release(it)
         C.release(q)
@@ -51,20 +56,19 @@ priv fn scan(f: Fns, spaces: u64, opts: u32, visible: bool, mut out: Vec<Win>) n
     C.release(wids)
 }
 
-/// The first step of `focus_window` alone: enough to lift a window without pretending to click it again.
-pub fn front_window(f: Fns, w: Win) needs { C, Sky } {
+/// Makes the app active and asks for this window on top. Returns the app's process serial number, or 0 if it has gone.
+pub fn front_window(f: Fns, w: Win) -> u64 needs { C, Sky } {
     let psn: u64 = 0
-    let _ = C.psn_of(w.pid, mut psn)
+    if C.psn_of(w.pid, mut psn) != 0 { return 0 }
     let _ = Sky.front(f.front, mut psn, w.wid, 0x200)
+    psn
 }
 
 /// Brings one window forward, on whichever space it is.
 pub fn focus_window(f: Fns, w: Win) needs { C, Sky } {
-    let psn: u64 = 0
-    let _ = C.psn_of(w.pid, mut psn)
-    let _ = Sky.front(f.front, mut psn, w.wid, 0x200)
-    // Without Accessibility this is ignored anyway, and trying makes macOS pop up a permission request mid-switch.
-    if !C.trusted() { return }
+    let psn = front_window(f, w)
+    // Without Accessibility the rest is ignored, and trying makes macOS pop up a permission request mid-switch.
+    if psn == 0 || !C.trusted() { return }
     // A click far outside the content makes that exact window key without pressing anything in it.
     let rec: [u8; 256] = [0; 256]
     rec[0x04] = 0xF8

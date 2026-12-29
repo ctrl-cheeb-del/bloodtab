@@ -121,3 +121,10 @@ test "a window under another app's is covered, but not one beside it, under its 
     assert !covered([top, Win { z: OFFSCREEN, ..under }], 2)
     assert !covered([top], 2)
 }
+
+test "a window claiming an absurd size or place cannot break the sums" {
+    let huge = Win { x: sane(1.0e300), y: sane(std.f64.INFINITY), w: sane(1.0e300), h: sane(std.f64.INFINITY), ..win(1, 10, 0) }
+    let odd = Win { x: sane(-1.0e300), y: sane(0.0 - std.f64.INFINITY), w: sane(1.0e300), h: sane(1.0e300), ..win(2, 20, 1) }
+    assert !covered([huge, odd], 2)
+    assert huge.x == 1000000 && odd.x == -1000000
+}

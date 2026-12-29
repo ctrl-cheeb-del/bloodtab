@@ -65,6 +65,9 @@ pub fn settle(old: [Win], live: [Win], front: u32) -> Vec<Win> {
     out
 }
 
+/// Any app can claim any window size. Past this the sums in `covered` would overflow, which stops the program.
+pub fn sane(v: f64) -> i32 { std.num.clamp<f64>(v, -1000000.0, 1000000.0).to_i32() }
+
 /// Whether another app's window sits over this one. macOS sometimes makes an app active and leaves the old window on top.
 pub fn covered(live: [Win], wid: u32) -> bool {
     let at = index_of(live, wid)

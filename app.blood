@@ -372,7 +372,7 @@ priv fn State.await_window(mut s: State) needs { C, Sky, Cb, Ax } {
             s.lifted = now
             if C.trusted() { s.ask(AX_LIFT, live[at]) }
             // The gentle way failed or is not allowed.
-            if s.lifts > 1 || !C.trusted() { front_window(s.f, live[at]) }
+            if s.lifts > 1 || !C.trusted() { let _ = front_window(s.f, live[at]) }
             s.log("covered after ${since}us, lift ${s.lifts}")
         }
         return
