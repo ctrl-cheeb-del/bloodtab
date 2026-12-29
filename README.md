@@ -4,7 +4,7 @@ A fast Cmd+Tab for macOS, written only in [Blood](https://blood-lang.org). One i
 
 ## Use
 
-Hold Cmd, press Tab. While holding: Tab or arrows move, Shift+Tab or `` ` `` goes back, click picks, Esc cancels, Q quits, W closes, M minimises, H hides. Settings open from the drop in the menu bar, or by opening the app again: icons or titles, size, text, theme, screen, which windows are listed, apps to never show, hold key and delay.
+Hold Cmd, press Tab. While holding: Tab or arrows move, Shift+Tab or `` ` `` goes back, click picks, Esc cancels, Q quits, W closes, M minimises, H hides. Settings open from the drop in the menu bar, or by opening the app again: icons or titles, size, spacing, text, selection, background, corners, theme, screen, which windows are listed, apps to never show, hold key and delay.
 
 Switching works without permissions. Accessibility adds window titles, W and M, and picks the exact window inside an app that has several.
 
@@ -33,4 +33,6 @@ On an Apple Silicon Mac with Blood 0.0.26: `./package.sh`, then copy `build/Bloo
 
 - `blood test model_tests.blood`: the rules.
 - `tools/live.sh`, `tools/features.sh`: real key presses on a Mac, on Option+Tab, only while it is idle. The test drivers are Swift so they measure from outside.
+- `tools/looks.sh`: draws every style with worst-case windows into `build/looks`. The screen must be unlocked or the pictures are blank.
+- `build/settings <pid> 400`: 400 random clicks in Settings. Run the app with `--scratch -holdKey 1` so nothing is saved.
 - `BloodTab --list`, `--bench`, `--picture`, `--trace` for looking inside. Add `--hold-option` to run next to another switcher, or `--scratch -style 1` to try a setting without saving it.

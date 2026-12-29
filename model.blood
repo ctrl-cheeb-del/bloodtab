@@ -111,7 +111,7 @@ pub fn step(index: u64, count: u64, backward: bool) -> u64 {
     if backward { (index + count - 1) % count } else { (index + 1) % count }
 }
 
-/// Up and down move by a row and stay put when there is no row there.
+/// Up and down among icons, or left and right among columns of titles, move by a row and stay put when there is no row there.
 pub fn step_row(index: u64, count: u64, columns: u64, up: bool) -> u64 {
     if up { return if index >= columns { index - columns } else { index } }
     if index + columns < count { return index + columns }
@@ -126,6 +126,9 @@ pub struct Grid {
     pub wide: f64
     /// Space under a cell for its name.
     pub label: f64
+    pub centred: bool
+    /// Fills top to bottom, then the next column, the way a list is read. Icons fill left to right.
+    pub down: bool
     pub row: f64
     pub columns: u64
     pub rows: u64
@@ -134,46 +137,81 @@ pub struct Grid {
 }
 
 pub const PAD: f64 = 22.0
-pub const LABEL: f64 = 24.0
-const SMALLEST: f64 = 48.0
+/// Below this an icon is hard to recognise, so it is only used when nothing else fits the screen.
+const SMALLEST: f64 = 16.0
+/// Room for a readable name under a single small icon.
+const NARROWEST: f64 = 240.0
 
 /// Icons shrink to stay on one row, then wrap once they would get too small, then shrink again to fit the height.
-pub fn grid(count: u64, want: f64, max_w: f64, max_h: f64) -> Grid {
+/// `spread` is the cell size relative to the icon, `label` the room for a name under each row.
+pub fn grid(count: u64, want: f64, spread: f64, label: f64, max_w: f64, max_h: f64) -> Grid {
     let n = std.num.max<u64>(count, 1)
     let icon = want
     loop {
-        let cell = icon * 1.15
-        let row = cell + LABEL
+        let cell = icon * spread
+        let row = cell + label
         let fit = std.num.max<u64>(((max_w - PAD * 2.0) / cell).to_u64(), 1)
         let columns = std.num.min<u64>(n, fit)
         let rows = (n + columns - 1) / columns
-        let g = Grid { icon, cell, wide: cell, label: LABEL, row, columns, rows, width: columns.to_f64() * cell + PAD * 2.0, height: rows.to_f64() * row + PAD * 2.0 - LABEL / 2.0 }
+        let width = columns.to_f64() * cell + PAD * 2.0
+        if label > 0.0 { width = std.num.min<f64>(std.num.max<f64>(width, NARROWEST), max_w) }
+        let g = Grid { icon, cell, wide: cell, label, centred: true, down: false, row, columns, rows, width, height: rows.to_f64() * row + PAD * 2.0 - label / 2.0 }
         let wraps_early = rows > 1 && icon > want / 2.0 && icon > 64.0
         if (!wraps_early && g.height <= max_h) || icon <= SMALLEST { return g }
-        icon -= 4.0
+        icon = std.num.max<f64>(icon - 4.0, SMALLEST)
     }
 }
 
 const TITLE_WIDTH: f64 = 560.0
 
 /// One line per window, in as many columns as it takes to fit the height.
-pub fn title_grid(count: u64, want: f64, max_w: f64, max_h: f64) -> Grid {
+pub fn title_grid(count: u64, want: f64, spread: f64, max_w: f64, max_h: f64) -> Grid {
     let n = std.num.max<u64>(count, 1)
-    let icon = std.num.clamp<f64>(want / 4.0, 18.0, 56.0)
-    let cell = icon * 1.45
-    let per_column = std.num.max<u64>(((max_h - PAD * 2.0) / cell).to_u64(), 1)
-    let columns = (n + per_column - 1) / per_column
-    let rows = (n + columns - 1) / columns
-    let wide = std.num.min<f64>(TITLE_WIDTH, (max_w - PAD * 2.0) / columns.to_f64())
-    Grid { icon, cell, wide, label: 0.0, row: cell, columns, rows, width: columns.to_f64() * wide + PAD * 2.0, height: rows.to_f64() * cell + PAD * 2.0 }
+    let icon = std.num.clamp<f64>(want / 4.0, 16.0, 64.0)
+    loop {
+        let cell = icon * spread * 1.26
+        let per_column = std.num.max<u64>(((max_h - PAD * 2.0) / cell).to_u64(), 1)
+        let columns = (n + per_column - 1) / per_column
+        let rows = (n + columns - 1) / columns
+        let wide = std.num.min<f64>(TITLE_WIDTH, (max_w - PAD * 2.0) / columns.to_f64())
+        // Lines too narrow to read a title are worse than smaller lines.
+        if wide >= 260.0 || icon <= 16.0 {
+            return Grid { icon, cell, wide, label: 0.0, centred: false, down: true, row: cell, columns, rows, width: columns.to_f64() * wide + PAD * 2.0, height: rows.to_f64() * cell + PAD * 2.0 }
+        }
+        icon = std.num.max<f64>(icon - 2.0, 16.0)
+    }
+}
+
+const LONGEST: u64 = 240
+
+/// Makes any window title safe to draw on one line: no line breaks, no invisible or direction-flipping characters, no novels.
+pub fn clean(title: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    let gap = false
+    for c in title.chars() {
+        let u: u32 = c
+        if (u >= 0x200B && u <= 0x200F && u != 0x200D) || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069) || u == 0xFEFF { continue }
+        if u <= 0x20 || (u >= 0x7F && u <= 0xA0) || u == 0x2028 || u == 0x2029 {
+            gap = n > 0
+            continue
+        }
+        if n >= LONGEST { return out }
+        if gap { out.push(" ") }
+        gap = false
+        out.push_char(c)
+        n += 1
+    }
+    out
 }
 
 /// Bottom-left corner of a cell, counted up from the panel's bottom edge. The last row of icons is centred.
 pub fn cell_at(g: Grid, count: u64, index: u64) -> (f64, f64) {
-    let row = index / g.columns
-    let in_row = if row + 1 == g.rows && g.label > 0.0 { count - row * g.columns } else { g.columns }
+    let row = if g.down { index % g.rows } else { index / g.columns }
+    let column = if g.down { index / g.rows } else { index % g.columns }
+    let in_row = if row + 1 == g.rows && g.centred { count - row * g.columns } else { g.columns }
     let left = (g.width - in_row.to_f64() * g.wide) / 2.0
-    let x = left + (index % g.columns).to_f64() * g.wide
+    let x = left + column.to_f64() * g.wide
     let y = g.height - PAD - (row + 1).to_f64() * g.row + g.label
     (x, y)
 }

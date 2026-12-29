@@ -9,6 +9,16 @@ pub struct Prefs {
     pub label: u64
     /// 0 same as macOS, 1 light, 2 dark.
     pub theme: u64
+    /// 0 soft, 1 accent colour, 2 outline.
+    pub highlight: u64
+    /// 0 blurred, 1 solid.
+    pub background: u64
+    /// 0 round, 1 slight, 2 square.
+    pub corners: u64
+    /// 0 small, 1 medium, 2 large.
+    pub text_size: u64
+    /// 0 tight, 1 normal, 2 roomy.
+    pub spacing: u64
     /// 0 the one with focus, 1 the one with the mouse, 2 the main one.
     pub screen: u64
     /// 0 Command, 1 Option, 2 Control.
@@ -24,7 +34,7 @@ pub struct Prefs {
 
 priv fn defaults() -> u64 needs { C } { C.m0(C.cls(c"NSUserDefaults"), C.sel(c"standardUserDefaults")) }
 
-priv fn number(key: str, fallback: u64) -> u64 needs { C } {
+pub fn number(key: str, fallback: u64) -> u64 needs { C } {
     let d = defaults()
     let k = ns(key)
     if C.m1(d, C.sel(c"objectForKey:"), k) == 0 { fallback } else { C.m1(d, C.sel(c"integerForKey:"), k) }
@@ -45,6 +55,11 @@ pub fn Prefs.load(scratch: bool) -> Prefs needs { C } {
         icon: std.num.clamp<u64>(number("iconSize", 128), 48, 256)
         label: choice("label", 3)
         theme: choice("theme", 2)
+        highlight: choice("highlight", 2)
+        background: choice("background", 1)
+        corners: choice("corners", 2)
+        text_size: std.num.min<u64>(number("textSize", 1), 2)
+        spacing: std.num.min<u64>(number("spacing", 1), 2)
         screen: choice("screen", 2)
         hold: choice("holdKey", 2)
         delay_ms: std.num.min<u64>(number("showDelayMs", 50), 1000)
@@ -67,6 +82,11 @@ pub fn Prefs.save(p: Prefs) needs { C } {
     put("iconSize", p.icon)
     put("label", p.label)
     put("theme", p.theme)
+    put("highlight", p.highlight)
+    put("background", p.background)
+    put("corners", p.corners)
+    put("textSize", p.text_size)
+    put("spacing", p.spacing)
     put("screen", p.screen)
     put("holdKey", p.hold)
     put("showDelayMs", p.delay_ms)
@@ -90,3 +110,14 @@ pub fn Prefs.toggle_app(mut p: Prefs, id: str) {
     if id == "" { return }
     if p.hides(id) { p.hidden = [h.clone() for h in p.hidden if h != id] } else { p.hidden.push(id.clone()) }
 }
+
+/// Back to how it came. Start at Login is macOS's own setting and is left alone.
+pub fn Prefs.reset(mut p: Prefs) needs { C } {
+    let scratch = p.scratch
+    if !scratch { let _ = C.m1(defaults(), C.sel(c"removePersistentDomainForName:"), C.m0(C.m0(C.cls(c"NSBundle"), C.sel(c"mainBundle")), C.sel(c"bundleIdentifier"))) }
+    p = Prefs.load(scratch)
+}
+
+pub fn Prefs.spread(p: Prefs) -> f64 { match p.spacing { 0 => 1.06, 2 => 1.32, _ => 1.15 } }
+pub fn Prefs.font(p: Prefs) -> f64 { match p.text_size { 0 => 11.0, 2 => 17.0, _ => 13.0 } }
+pub fn Prefs.corner(p: Prefs) -> f64 { match p.corners { 1 => 14.0, 2 => 5.0, _ => 26.0 } }

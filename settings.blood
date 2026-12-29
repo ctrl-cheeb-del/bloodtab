@@ -1,12 +1,14 @@
-/// The Settings window. Every control sends `pick:` with a tag, the same as the menu.
+/// The Settings window: three tabs, with a live preview of the real panel on the first. Every control sends `pick:`.
 namespace bloodtab
 
-pub const SIZES: [u64; 5] = [64, 88, 128, 168, 224]
 pub const DELAYS: [u64; 4] = [0, 50, 100, 200]
+pub const TAB: u64 = 300
 
-const WIDTH: f64 = 480.0
-const COLUMN: f64 = 190.0
-const LINE: f64 = 32.0
+const WIDTH: f64 = 560.0
+const EDGE: f64 = 24.0
+const COLUMN: f64 = 176.0
+const FIELD: f64 = 360.0
+const LINE: f64 = 36.0
 
 priv fn place(xs: [u64], x: u64) -> u64 {
     for i in 0..xs.len() { if xs[i] == x { return i } }
@@ -25,7 +27,15 @@ priv fn Form.add(f: Form, control: u64, move r: Rect) needs { C } {
 priv fn Form.name(f: Form, title: str) needs { C } {
     let l = C.m1(C.cls(c"NSTextField"), C.sel(c"labelWithString:"), ns(title))
     let _ = C.m1(l, C.sel(c"setAlignment:"), 2)
-    f.add(l, Rect { x: 16.0, y: f.y + 4.0, w: COLUMN - 26.0, h: 18.0 })
+    f.add(l, Rect { x: EDGE, y: f.y + 4.0, w: COLUMN - EDGE - 12.0, h: 18.0 })
+}
+
+priv fn Form.note(mut f: Form, words: str) needs { C } {
+    let l = C.m1(C.cls(c"NSTextField"), C.sel(c"wrappingLabelWithString:"), ns(words))
+    let _ = C.m1(l, C.sel(c"setFont:"), C.m_f64(C.cls(c"NSFont"), C.sel(c"systemFontOfSize:"), 11.0))
+    let _ = C.m1(l, C.sel(c"setTextColor:"), C.m0(C.cls(c"NSColor"), C.sel(c"secondaryLabelColor")))
+    f.add(l, Rect { x: COLUMN + 2.0, y: f.y - 6.0, w: FIELD - 4.0, h: 30.0 })
+    f.y -= LINE
 }
 
 priv fn new_popup(pulls_down: bool) -> u64 needs { C } {
@@ -39,12 +49,32 @@ priv fn Form.popup(mut f: Form, title: str, first: u64, options: [str], chosen: 
         let _ = C.m1(p, C.sel(c"addItemWithTitle:"), ns(options[i]))
         let _ = C.m1(C.m0(p, C.sel(c"lastItem")), C.sel(c"setTag:"), first + i)
     }
-    // A value set by hand that is not one of ours leaves the button blank instead of lying.
     let _ = C.m1(p, C.sel(c"selectItemAtIndex:"), chosen)
     let _ = C.m1(p, C.sel(c"setTarget:"), f.target)
     let _ = C.m1(p, C.sel(c"setAction:"), C.sel(c"pick:"))
-    f.add(p, Rect { x: COLUMN, y: f.y, w: 250.0, h: 26.0 })
+    f.add(p, Rect { x: COLUMN - 1.0, y: f.y, w: FIELD, h: 26.0 })
     C.drop(p)
+    f.y -= LINE
+}
+
+priv fn segments(target: u64, first: u64, options: [str], chosen: u64) -> u64 needs { C } {
+    let b = C.m0(C.m0(C.cls(c"NSSegmentedControl"), C.sel(c"alloc")), C.sel(c"init"))
+    let _ = C.m1(b, C.sel(c"setSegmentCount:"), options.len())
+    for i in 0..options.len() { let _ = C.m2(b, C.sel(c"setLabel:forSegment:"), ns(options[i]), i) }
+    let _ = C.m1(b, C.sel(c"setSegmentDistribution:"), 2)
+    // A value set by hand that is not one of ours selects nothing instead of lying.
+    if chosen < options.len() { let _ = C.m1(b, C.sel(c"setSelectedSegment:"), chosen) }
+    let _ = C.m1(b, C.sel(c"setTag:"), first)
+    let _ = C.m1(b, C.sel(c"setTarget:"), target)
+    let _ = C.m1(b, C.sel(c"setAction:"), C.sel(c"pick:"))
+    b
+}
+
+priv fn Form.choose(mut f: Form, title: str, first: u64, options: [str], chosen: u64) needs { C } {
+    f.name(title)
+    let b = segments(f.target, first, options, chosen)
+    f.add(b, Rect { x: COLUMN, y: f.y, w: FIELD, h: 26.0 })
+    C.drop(b)
     f.y -= LINE
 }
 
@@ -52,64 +82,131 @@ priv fn Form.check(mut f: Form, title: str, tag: u64, on: bool) needs { C } {
     let b = C.m3(C.cls(c"NSButton"), C.sel(c"checkboxWithTitle:target:action:"), ns(title), f.target, C.sel(c"pick:"))
     let _ = C.m1(b, C.sel(c"setTag:"), tag)
     let _ = C.m1(b, C.sel(c"setState:"), bit(on))
-    f.add(b, Rect { x: COLUMN, y: f.y + 3.0, w: 270.0, h: 20.0 })
-    f.y -= 26.0
+    f.add(b, Rect { x: COLUMN, y: f.y + 3.0, w: FIELD, h: 20.0 })
+    f.y -= 27.0
+}
+
+priv fn Form.button(mut f: Form, title: str, tag: u64) needs { C } {
+    let b = C.m3(C.cls(c"NSButton"), C.sel(c"buttonWithTitle:target:action:"), ns(title), f.target, C.sel(c"pick:"))
+    let _ = C.m1(b, C.sel(c"setTag:"), tag)
+    let _ = C.m0(b, C.sel(c"sizeToFit"))
+    let r = C.m_get_rect(b, C.sel(c"frame"))
+    f.add(b, Rect { x: COLUMN - 1.0, y: f.y - 1.0, w: r.w, h: r.h })
+    f.y -= LINE
+}
+
+/// The size, by slider, so any size between tiny and huge works.
+priv fn Form.size(mut f: Form, points: u64) needs { C } {
+    f.name("Size")
+    let b = C.m0(C.m0(C.cls(c"NSSlider"), C.sel(c"alloc")), C.sel(c"init"))
+    let _ = C.m_f64(b, C.sel(c"setMinValue:"), 48.0)
+    let _ = C.m_f64(b, C.sel(c"setMaxValue:"), 256.0)
+    let _ = C.m_f64(b, C.sel(c"setDoubleValue:"), points.to_f64())
+    let _ = C.m1(b, C.sel(c"setContinuous:"), 1)
+    let _ = C.m1(b, C.sel(c"setTarget:"), f.target)
+    let _ = C.m1(b, C.sel(c"setAction:"), C.sel(c"pick:"))
+    f.add(b, Rect { x: COLUMN, y: f.y, w: FIELD, h: 26.0 })
+    C.drop(b)
+    f.y -= LINE
+}
+
+/// A colourful backdrop, so blur, solid and theme look the way they will over a real desktop.
+priv fn backdrop() -> u64 needs { C } {
+    let v = C.m_rect(C.m0(C.cls(c"NSView"), C.sel(c"alloc")), C.sel(c"initWithFrame:"), Rect { x: 0.0, y: 0.0, w: PREVIEW_W, h: PREVIEW_H })
+    let _ = C.m1(v, C.sel(c"setWantsLayer:"), 1)
+    let g = C.m0(C.cls(c"CAGradientLayer"), C.sel(c"layer"))
+    let colors = C.m0(C.cls(c"NSMutableArray"), C.sel(c"array"))
+    for c in [C.color(0.16, 0.29, 0.58, 1.0), C.color(0.52, 0.33, 0.62, 1.0), C.color(0.93, 0.56, 0.45, 1.0)] {
+        let _ = C.m1(colors, C.sel(c"addObject:"), c)
+        C.release(c)
+    }
+    let _ = C.m1(g, C.sel(c"setColors:"), colors)
+    let _ = C.m_f64_f64(g, C.sel(c"setStartPoint:"), 0.0, 1.0)
+    let _ = C.m_f64_f64(g, C.sel(c"setEndPoint:"), 1.0, 0.0)
+    let _ = C.m_f64(g, C.sel(c"setCornerRadius:"), 12.0)
+    let _ = C.m1(v, C.sel(c"setLayer:"), g)
+    v
 }
 
 pub fn State.open_settings(mut s: State) needs { C } {
-    if s.settings == 0 {
+    let first = s.settings == 0
+    if first {
         let size = Rect { x: 0.0, y: 0.0, w: WIDTH, h: 100.0 }
         s.settings = C.m_rect_3(C.m0(C.cls(c"NSWindow"), C.sel(c"alloc")), C.sel(c"initWithContentRect:styleMask:backing:defer:"), size, 1 | 2 | 4, 2, 0)
         let _ = C.m1(s.settings, C.sel(c"setReleasedWhenClosed:"), 0)
         let _ = C.m1(s.settings, C.sel(c"setTitle:"), ns("BloodTab Settings"))
     }
-    let trusted = C.trusted()
-    let height: f64 = 524.0 + if trusted { 0.0 } else { 40.0 }
-    let view = C.m_rect(C.m0(C.cls(c"NSView"), C.sel(c"alloc")), C.sel(c"initWithFrame:"), Rect { x: 0.0, y: 0.0, w: WIDTH, h: height })
-    let f = Form { view, target: s.target, y: height - 46.0 }
-    let p = s.prefs
-
-    f.popup("Style:", 130, ["App Icons", "Titles"], p.style)
-    f.popup("Size:", 100, ["Extra Small", "Small", "Medium", "Large", "Extra Large"], place(SIZES, p.icon))
-    f.popup("Text:", 140, ["Window Title", "App Name", "App Name and Title", "None"], p.label)
-    f.popup("Theme:", 150, ["Same as macOS", "Light", "Dark"], p.theme)
-    f.popup("Show On:", 160, ["Active Screen", "Screen With the Mouse", "Main Screen"], p.screen)
-    f.y -= 12.0
-    f.popup("One Icon For:", 170, ["Each Window", "Each App"], bit(p.per_app))
-    f.name("Also Show:")
-    f.check("Minimized Windows", 10, p.rules.minimized)
-    f.check("Windows of Hidden Apps", 11, p.rules.hidden_apps)
-    f.check("Windows on Other Desktops", 12, p.rules.other_desktops)
-    f.check("Apps With No Windows", 1, !p.hide_windowless)
-    f.y -= 6.0
-    f.name("Never Show:")
-    let apps = new_popup(true)
-    let menu = C.m0(apps, C.sel(c"menu"))
-    let _ = C.m1(menu, C.sel(c"setTitle:"), ns("apps"))
-    let _ = C.m1(apps, C.sel(c"addItemWithTitle:"), ns(apps_title(p)))
-    let _ = C.m1(menu, C.sel(c"setDelegate:"), s.target)
-    f.add(apps, Rect { x: COLUMN, y: f.y, w: 250.0, h: 26.0 })
-    C.drop(apps)
-    f.y -= LINE + 12.0
-    f.popup("Hold:", 120, ["Command", "Option", "Control"], p.hold)
-    f.popup("Appear After:", 110, ["Instantly", "50 ms", "100 ms", "200 ms"], place(DELAYS, p.delay_ms))
-    f.y -= 6.0
-    f.name("App:")
-    f.check("Start at Login", 6, at_login())
-    f.check("Show in Menu Bar", 7, p.menu_icon)
-    if !trusted {
-        f.y -= 12.0
-        f.name("Titles, Close, Minimize:")
-        let b = C.m3(C.cls(c"NSButton"), C.sel(c"buttonWithTitle:target:action:"), ns("Allow in System Settings…"), f.target, C.sel(c"pick:"))
-        let _ = C.m1(b, C.sel(c"setTag:"), 8)
-        f.add(b, Rect { x: COLUMN - 3.0, y: f.y, w: 220.0, h: 28.0 })
-    }
-
     let showing = C.m0(s.settings, C.sel(c"isVisible")) & 255 != 0
-    let _ = C.m1(s.settings, C.sel(c"setContentView:"), view)
-    let _ = C.m_f64_f64(s.settings, C.sel(c"setContentSize:"), WIDTH, height)
-    C.drop(view)
+    s.fill_settings()
     if !showing { let _ = C.m0(s.settings, C.sel(c"center")) }
     let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
     let _ = C.m1(s.settings, C.sel(c"makeKeyAndOrderFront:"), 0)
+}
+
+/// Builds the current tab. The window keeps its top edge where it is and grows or shrinks downwards.
+pub fn State.fill_settings(mut s: State) needs { C } {
+    let trusted = C.trusted()
+    let height: f64 = match s.tab { 0 => 602.0, 1 => 330.0, _ => if trusted { 262.0 } else { 334.0 } }
+    let view = C.m_rect(C.m0(C.cls(c"NSView"), C.sel(c"alloc")), C.sel(c"initWithFrame:"), Rect { x: 0.0, y: 0.0, w: WIDTH, h: height })
+    let f = Form { view, target: s.target, y: height - 44.0 }
+    let tabs = segments(s.target, TAB, ["Look", "Windows", "General"], s.tab)
+    f.add(tabs, Rect { x: (WIDTH - 330.0) / 2.0, y: f.y, w: 330.0, h: 26.0 })
+    C.drop(tabs)
+    f.y -= 50.0
+    let p = s.prefs
+    if s.tab == 0 {
+        let box = backdrop()
+        let _ = C.m1(box, C.sel(c"addSubview:"), s.preview.blur)
+        f.add(box, Rect { x: EDGE, y: f.y + 34.0 - PREVIEW_H, w: PREVIEW_W, h: PREVIEW_H })
+        C.drop(box)
+        f.y -= PREVIEW_H + 12.0
+        f.choose("Style", 130, ["App Icons", "Titles"], p.style)
+        f.size(p.icon)
+        f.choose("Spacing", 220, ["Tight", "Normal", "Roomy"], p.spacing)
+        f.popup("Text", 140, ["Window Title", "App Name", "App Name and Title", "None"], p.label)
+        f.choose("Text Size", 210, ["Small", "Medium", "Large"], p.text_size)
+        f.choose("Selection", 180, ["Soft", "Accent Color", "Outline"], p.highlight)
+        f.choose("Background", 190, ["Blurred", "Solid"], p.background)
+        f.choose("Corners", 200, ["Round", "Slight", "Square"], p.corners)
+        f.choose("Theme", 150, ["Same as macOS", "Light", "Dark"], p.theme)
+    } else if s.tab == 1 {
+        f.choose("One Icon For", 170, ["Each Window", "Each App"], bit(p.per_app))
+        f.popup("Show On", 160, ["Active Screen", "Screen With the Mouse", "Main Screen"], p.screen)
+        f.y -= 4.0
+        f.name("Also Show")
+        f.check("Minimized Windows", 10, p.rules.minimized)
+        f.check("Windows of Hidden Apps", 11, p.rules.hidden_apps)
+        f.check("Windows on Other Desktops", 12, p.rules.other_desktops)
+        f.check("Apps With No Windows", 1, !p.hide_windowless)
+        f.y -= 8.0
+        f.name("Never Show")
+        let apps = new_popup(true)
+        let menu = C.m0(apps, C.sel(c"menu"))
+        let _ = C.m1(menu, C.sel(c"setTitle:"), ns("apps"))
+        let _ = C.m1(apps, C.sel(c"addItemWithTitle:"), ns(apps_title(p)))
+        let _ = C.m1(menu, C.sel(c"setDelegate:"), s.target)
+        f.add(apps, Rect { x: COLUMN - 1.0, y: f.y, w: FIELD, h: 26.0 })
+        C.drop(apps)
+    } else {
+        f.choose("Hold", 120, ["Command", "Option", "Control"], p.hold)
+        f.choose("Appear After", 110, ["Instantly", "50 ms", "100 ms", "200 ms"], place(DELAYS, p.delay_ms))
+        f.y -= 4.0
+        f.name("App")
+        f.check("Start at Login", 6, at_login())
+        f.check("Show in Menu Bar", 7, p.menu_icon)
+        f.y -= 8.0
+        if !trusted {
+            f.name("Accessibility")
+            f.button("Allow in System Settings…", 8)
+            f.note("Adds window titles, closing and minimizing from the switcher, and picking the exact window in apps with several.")
+        }
+        f.name("Settings")
+        f.button("Reset to Defaults", 14)
+    }
+    let was = C.m_get_rect(s.settings, C.sel(c"frame"))
+    let _ = C.m1(s.settings, C.sel(c"setContentView:"), view)
+    let _ = C.m_f64_f64(s.settings, C.sel(c"setContentSize:"), WIDTH, height)
+    let _ = C.m_f64_f64(s.settings, C.sel(c"setFrameTopLeftPoint:"), was.x, was.y + was.h)
+    C.drop(view)
+    s.update_preview()
 }

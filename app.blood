@@ -17,6 +17,11 @@ pub struct State {
     pub f: Fns
     pub me: i32
     pub settings: u64
+    pub tab: u64
+    pub preview: Panel
+    pub icon_side: u64
+    /// `--demo N`: N made-up windows with awkward names, for testing the look.
+    pub demo: u64
     pub titles: Vec<Title>
     pub prefs: Prefs
     pub panel: Panel
@@ -129,7 +134,7 @@ pub fn State.learn(mut s: State, pid: i32) -> Option<u64> needs { C } {
     s.apps.push(App {
         pid
         object: C.retain(object)
-        icon: render_icon(object)
+        icon: render_icon(object, s.icon_side)
         name: C.retain(name)
         id: text(C.m0(object, C.sel(c"bundleIdentifier")))
     })
@@ -173,7 +178,25 @@ pub fn State.refresh(mut s: State) -> u32 needs { C, Sky } {
     front
 }
 
+/// Icons follow the chosen size, and macOS's light, dark and tinted icon looks.
+pub fn State.redraw_icons(mut s: State) needs { C } {
+    s.icon_side = icon_side(s.prefs.icon)
+    for i in 0..s.apps.len() {
+        let pool = C.pool_push()
+        let fresh = render_icon(s.apps[i].object, s.icon_side)
+        C.pool_pop(pool)
+        if fresh != 0 {
+            if s.apps[i].icon != 0 { C.free_image(s.apps[i].icon) }
+            s.apps[i].icon = fresh
+        }
+    }
+}
+
 priv fn State.build(mut s: State) needs { C } {
+    if s.demo > 0 {
+        s.build_demo()
+        return
+    }
     let out: Vec<Win> = []
     for i in 0..s.order.len() {
         let w = s.order[i]
@@ -259,7 +282,7 @@ priv fn State.fetch_titles(mut s: State) needs { C, Cb, Ax } {
 priv fn State.highlight(mut s: State) needs { C, Cb, Ax } {
     if !s.shown { return }
     let .Some(w) = s.selected() else { return }
-    s.panel.select(s.list.len(), s.index, s.name_of(w))
+    s.panel.select(s.list.len(), s.index, s.name_of(w), s.prefs)
     if s.prefs.style == 0 && w.wid != 0 && s.title_for != w.wid && s.wants_titles() {
         s.title_for = w.wid
         s.ask(AX_TITLE, w)
@@ -295,6 +318,10 @@ priv fn State.switch_to(mut s: State, w: Win) needs { C, Sky, Cb, Ax } {
     if w.wid == 0 {
         reopen(object)
         return
+    }
+    if w.pid == s.me {
+        let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+        let _ = C.m1(s.settings, C.sel(c"makeKeyAndOrderFront:"), 0)
     }
     s.switched_to = w.wid
     s.switched_at = C.ticks()
@@ -340,25 +367,25 @@ priv fn State.ask(s: State, op: u32, w: Win) needs { Ax, Cb } {
 
 pub fn State.answered(mut s: State, j: Job) needs { C } {
     if j.title == 0 { return }
-    if j.op != AX_TITLE || C.m0(j.title, C.sel(c"length")) == 0 {
-        C.release(j.title)
-        return
-    }
-    s.log("title ${j.wid} ${text(j.title).len()} bytes after ${micros(C.ticks() - s.started)}us")
+    let tidy = clean(text(j.title))
+    C.release(j.title)
+    if j.op != AX_TITLE || tidy == "" { return }
+    let title = C.retain(ns(tidy))
+    s.log("title ${j.wid} ${tidy.len()} bytes after ${micros(C.ticks() - s.started)}us")
     let known = false
     for t in mut s.titles {
         if t.wid == j.wid {
             C.release(t.name)
-            t.name = j.title
+            t.name = title
             known = true
         }
     }
-    if !known { s.titles.push(Title { wid: j.wid, name: j.title }) }
+    if !known { s.titles.push(Title { wid: j.wid, name: title }) }
     if !s.shown { return }
     let i = index_of(s.list.view_of(), j.wid)
     if i == std.u64.MAX { return }
     let name = s.name_of(s.list[i])
-    if s.prefs.style == 1 { s.panel.rename(i, name) } else if i == s.index { s.panel.select(s.list.len(), i, name) }
+    if s.prefs.style == 1 { s.panel.rename(i, name) } else if i == s.index { s.panel.select(s.list.len(), i, name, s.prefs) }
 }
 
 /// Hotkeys are delivered in batches, once per screen refresh, while the key state is live. So in a fast burst Cmd reads as
@@ -410,13 +437,10 @@ pub fn ask_trust() needs { C } {
 
 priv fn State.nudge(mut s: State, id: u32) needs { C, Cb, Ax } {
     let n = s.list.len()
-    let columns = s.panel.grid.columns
-    let to = match id {
-        NEXT | RIGHT => step(s.index, n, false)
-        BACK | LEFT => step(s.index, n, true)
-        UP => step_row(s.index, n, columns, true)
-        _ => step_row(s.index, n, columns, false)
-    }
+    let g = s.panel.grid
+    let (along, back) = if g.down { (DOWN, UP) } else { (RIGHT, LEFT) }
+    let across = if g.down { g.rows } else { g.columns }
+    let to = if id == NEXT || id == along { step(s.index, n, false) } else if id == BACK || id == back { step(s.index, n, true) } else { step_row(s.index, n, across, id == UP || id == LEFT) }
     s.move_to(to)
 }
 
@@ -476,7 +500,7 @@ pub fn State.paint_blank(mut s: State) needs { C } {
     let _ = C.m_f64(window, C.sel(c"setAlphaValue:"), 0.0)
     let _ = C.m1(window, C.sel(c"setIgnoresMouseEvents:"), 1)
     s.paint()
-    s.panel.select(s.list.len(), 0, ns("BloodTab"))
+    s.panel.select(s.list.len(), 0, ns("BloodTab"), s.prefs)
     s.panel.show()
     s.panel.hide()
     let _ = C.m1(window, C.sel(c"setIgnoresMouseEvents:"), 0)
@@ -494,7 +518,7 @@ pub fn bench(mut s: State) needs { C, Sky, Cb, Ax } {
         s.build()
         let b = C.ticks()
         s.paint()
-        s.panel.select(s.list.len(), 0, ns("BloodTab"))
+        s.panel.select(s.list.len(), 0, ns("BloodTab"), s.prefs)
         s.panel.show()
         let c = C.ticks()
         s.panel.hide()
@@ -508,13 +532,13 @@ pub fn bench(mut s: State) needs { C, Sky, Cb, Ax } {
     s.log("${s.list.len()} windows; list median ${list[100]}us p99 ${list[197]}us; show median ${show[100]}us p99 ${show[197]}us")
 }
 
-/// `bloodtab --picture`: saves what the panel looks like to /tmp/bloodtab.png. No screen recording permission needed for our own window.
-pub fn picture(mut s: State) needs { C, Sky, Cb, Ax } {
+/// `bloodtab --picture`: saves what the panel looks like to `-out`, or /tmp/bloodtab.png. No screen recording permission needed for our own window.
+pub fn picture(mut s: State, out: str) needs { C, Sky, Cb, Ax } {
     let _ = s.refresh()
     s.build()
     s.index = first_pick(s.list.len(), true, false)
     s.reveal()
-    save_window(s.panel.window, "/tmp/bloodtab.png")
+    save_window(s.panel.window, out)
     s.finish(false)
 }
 
@@ -536,4 +560,35 @@ pub fn State.print_list(mut s: State) needs { C, Sky } {
         let name = if s.find(w.pid) is .Some(a) { text(s.apps[a].name) } else { "?" }
         s.log("$name wid ${w.wid}${if w.wid == front { " focused" } else { "" }}${if w.minimized { " parked" } else { "" }}")
     }
+}
+
+priv fn State.build_demo(mut s: State) needs { C } {
+    let novel = "Quarterly numbers "
+    // Real empty titles never get this far: the app's name is shown instead.
+    for _ in 0..9 { novel = "$novel$novel" }
+    let names = ["Inbox (12,481) - a window title that keeps going well past anything that could ever fit on one line of this panel", "x", "日本語のとても長いウィンドウタイトル、折り返しなしで", "مرحبا بالعالم نافذة طويلة", "Two\nlines\r\n\tand tabs", "👩‍👩‍👧‍👦🩸🏴󠁧󠁢󠁥󠁮󠁧󠁿 emoji", "Antidisestablishmentarianism_without_a_single_space_or_break_anywhere_in_the_whole_name.txt", "photo\u{202E}gpj.exe", novel]
+    if s.titles.is_empty() { for i in 0..s.demo { s.titles.push(Title { wid: 900000 + i.to_u32(), name: C.retain(ns(clean(names[i % names.len()]))) }) } }
+    s.list.clear()
+    for i in 0..s.demo { s.list.push(Win { wid: 900000 + i.to_u32(), pid: s.apps[i % s.apps.len()].pid, z: 0, minimized: false }) }
+}
+
+/// Redraws the sample panel in Settings with the windows you have open right now.
+pub fn State.update_preview(mut s: State) needs { C } {
+    if s.settings == 0 || s.active { return }
+    let before = std.mem.take(mut s.list)
+    s.build()
+    let most: u64 = if s.prefs.style == 1 { 4 } else { 6 }
+    let icons: Vec<u64> = []
+    let names: Vec<u64> = []
+    for w in s.list {
+        if icons.len() == most { break }
+        icons.push(if s.find(w.pid) is .Some(a) { s.apps[a].icon } else { 0 })
+        names.push(s.name_of(w))
+    }
+    s.list = before
+    if icons.is_empty() { return }
+    s.preview.dress(s.prefs)
+    s.preview.arrange(icons.view_of(), names.view_of(), s.prefs)
+    let at = first_pick(icons.len(), true, false)
+    s.preview.select(icons.len(), at, names[at], s.prefs)
 }

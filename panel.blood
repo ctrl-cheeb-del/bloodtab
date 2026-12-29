@@ -2,7 +2,10 @@
 namespace bloodtab
 
 pub struct Panel {
+    /// 0 for the live preview inside Settings, which is the same panel drawn into a box.
     pub window: u64
+    pub blur: u64
+    pub tint: u64
     pub view: u64
     pub root: u64
     pub glow: u64
@@ -14,7 +17,8 @@ pub struct Panel {
     pub scale: f64
 }
 
-const CORNER: f64 = 26.0
+pub const PREVIEW_W: f64 = 512.0
+pub const PREVIEW_H: f64 = 176.0
 
 /// Turns off every fade a layer would do on its own. Text redraws after our transaction ends, so that alone is not enough.
 priv fn still() -> u64 needs { C } {
@@ -27,12 +31,12 @@ priv fn still() -> u64 needs { C } {
 }
 
 /// A stretchable rounded square. The blur only follows a mask image, not its layer's corners.
-priv fn rounded_mask() -> u64 needs { C } {
-    let side: u64 = CORNER.to_u64() * 4 + 4
+priv fn rounded_mask(corner: f64) -> u64 needs { C } {
+    let side: u64 = corner.to_u64() * 4 + 4
     let space = C.space(ns("kCGColorSpaceSRGB"))
     let ctx = C.bitmap(0, side, side, 8, side * 4, space, 1)
     C.release(space)
-    let path = C.rounded(Rect { x: 0.0, y: 0.0, w: side.to_f64(), h: side.to_f64() }, CORNER * 2.0, CORNER * 2.0, 0)
+    let path = C.rounded(Rect { x: 0.0, y: 0.0, w: side.to_f64(), h: side.to_f64() }, corner * 2.0, corner * 2.0, 0)
     C.add_path(ctx, path)
     C.fill(ctx)
     C.release(path)
@@ -41,7 +45,7 @@ priv fn rounded_mask() -> u64 needs { C } {
     let points = side.to_f64() / 2.0
     let image = C.m_image_size(C.m0(C.cls(c"NSImage"), C.sel(c"alloc")), C.sel(c"initWithCGImage:size:"), cg, Point { x: points, y: points })
     C.free_image(cg)
-    let _ = C.m_rect(image, C.sel(c"setCapInsets:"), Rect { x: CORNER, y: CORNER, w: CORNER, h: CORNER })
+    let _ = C.m_rect(image, C.sel(c"setCapInsets:"), Rect { x: corner, y: corner, w: corner, h: corner })
     let _ = C.m1(image, C.sel(c"setResizingMode:"), 1)
     image
 }
@@ -62,10 +66,9 @@ priv fn text_layer(root: u64, align: str) -> u64 needs { C } {
     l
 }
 
-pub fn Panel.new(view_class: u64) -> Panel needs { C } {
-    let size = Rect { x: 0.0, y: 0.0, w: 400.0, h: 200.0 }
+priv fn new_window(size: Rect) -> u64 needs { C } {
     let nonactivating: u64 = 128
-    let window = C.m_rect_3(C.m0(C.cls(c"NSPanel"), C.sel(c"alloc")), C.sel(c"initWithContentRect:styleMask:backing:defer:"), size, nonactivating, 2, 0)
+    let window = C.m_rect_3(C.m0(C.cls(c"NSPanel"), C.sel(c"alloc")), C.sel(c"initWithContentRect:styleMask:backing:defer:"), Rect { ..size }, nonactivating, 2, 0)
     let _ = C.m1(window, C.sel(c"setLevel:"), 101)
     // Every space, over full-screen apps, and never in anyone's window cycle.
     let _ = C.m1(window, C.sel(c"setCollectionBehavior:"), 1 | 16 | 64 | 256)
@@ -75,13 +78,17 @@ pub fn Panel.new(view_class: u64) -> Panel needs { C } {
     let _ = C.m1(window, C.sel(c"setHidesOnDeactivate:"), 0)
     let _ = C.m1(window, C.sel(c"setAnimationBehavior:"), 2)
     let _ = C.m1(window, C.sel(c"setReleasedWhenClosed:"), 0)
+    window
+}
 
+pub fn Panel.new(view_class: u64, preview: bool) -> Panel needs { C } {
+    let size = Rect { x: 0.0, y: 0.0, w: 400.0, h: 200.0 }
+    let window = if preview { 0 } else { new_window(size) }
     let blur = C.m_rect(C.m0(C.cls(c"NSVisualEffectView"), C.sel(c"alloc")), C.sel(c"initWithFrame:"), size)
     let _ = C.m1(blur, C.sel(c"setMaterial:"), 13)
     let _ = C.m1(blur, C.sel(c"setState:"), 1)
     let _ = C.m1(blur, C.sel(c"setWantsLayer:"), 1)
-    let _ = C.m1(blur, C.sel(c"setMaskImage:"), rounded_mask())
-    let _ = C.m1(window, C.sel(c"setContentView:"), blur)
+    if preview { let _ = C.m1(blur, C.sel(c"setBlendingMode:"), 1) } else { let _ = C.m1(window, C.sel(c"setContentView:"), blur) }
 
     let view = C.m_rect(C.m0(view_class, C.sel(c"alloc")), C.sel(c"initWithFrame:"), size)
     let _ = C.m1(view, C.sel(c"setWantsLayer:"), 1)
@@ -89,10 +96,10 @@ pub fn Panel.new(view_class: u64) -> Panel needs { C } {
     let _ = C.m1(blur, C.sel(c"addSubview:"), view)
     let root = C.m0(view, C.sel(c"layer"))
 
+    let tint = layer(root, c"CALayer")
     let glow = layer(root, c"CALayer")
-    let _ = C.m_f64(glow, C.sel(c"setCornerRadius:"), 18.0)
     let label = text_layer(root, "center")
-    Panel { window, view, root, glow, label, cells: [], lines: [], grid: grid(1, 128.0, 1000.0, 1000.0), origin: Point { x: 0.0, y: 0.0 }, scale: 2.0 }
+    Panel { window, blur, tint, view, root, glow, label, cells: [], lines: [], grid: grid(1, 128.0, 1.15, 24.0, 1000.0, 1000.0), origin: Point { x: 0.0, y: 0.0 }, scale: 2.0 }
 }
 
 priv fn begin() needs { C } {
@@ -117,16 +124,26 @@ priv fn pick_screen(which: u64) -> u64 needs { C } {
     C.m0(class, C.sel(c"mainScreen"))
 }
 
-pub fn Panel.set_theme(p: Panel, theme: u64) needs { C } {
-    let look = match theme {
+/// Everything about the look that does not depend on which windows are listed. Only needed when a setting changes.
+pub fn Panel.dress(p: Panel, prefs: Prefs) needs { C } {
+    let look = match prefs.theme {
         1 => C.m1(C.cls(c"NSAppearance"), C.sel(c"appearanceNamed:"), ns("NSAppearanceNameAqua"))
         2 => C.m1(C.cls(c"NSAppearance"), C.sel(c"appearanceNamed:"), ns("NSAppearanceNameDarkAqua"))
         _ => 0
     }
-    let _ = C.m1(p.window, C.sel(c"setAppearance:"), look)
+    let _ = C.m1(if p.window != 0 { p.window } else { p.blur }, C.sel(c"setAppearance:"), look)
+    let corner = prefs.corner()
+    let mask = rounded_mask(corner)
+    let _ = C.m1(p.blur, C.sel(c"setMaskImage:"), mask)
+    C.drop(mask)
+    begin()
+    let _ = C.m_f64(p.tint, C.sel(c"setCornerRadius:"), corner)
+    let _ = C.m1(p.tint, C.sel(c"setHidden:"), bit(prefs.background == 0))
+    let _ = C.m_f64(p.glow, C.sel(c"setCornerRadius:"), if prefs.style == 1 { std.num.min<f64>(corner * 0.7, 10.0) } else { corner * 0.7 })
+    commit()
 }
 
-priv fn Panel.dark(p: Panel) -> bool needs { C } { text(C.m0(C.m0(p.window, C.sel(c"effectiveAppearance")), C.sel(c"name"))).contains("Dark") }
+priv fn Panel.dark(p: Panel) -> bool needs { C } { text(C.m0(C.m0(p.blur, C.sel(c"effectiveAppearance")), C.sel(c"name"))).contains("Dark") }
 
 priv fn Panel.ink(p: Panel) -> u64 needs { C } { if p.dark() { C.color(1.0, 1.0, 1.0, 0.95) } else { C.color(0.0, 0.0, 0.0, 0.85) } }
 
@@ -134,18 +151,27 @@ priv fn Panel.ink(p: Panel) -> u64 needs { C } { if p.dark() { C.color(1.0, 1.0,
 pub fn Panel.arrange(mut p: Panel, icons: [u64], names: [u64], prefs: Prefs) needs { C } {
     let screen = pick_screen(prefs.screen)
     if screen == 0 || icons.len() == 0 { return }
-    let area = C.m_get_rect(screen, C.sel(c"frame"))
+    let preview = p.window == 0
+    let area = if preview { Rect { x: 0.0, y: 0.0, w: PREVIEW_W, h: PREVIEW_H } } else { C.m_get_rect(screen, C.sel(c"frame")) }
     let scale = C.m_get_f64(screen, C.sel(c"backingScaleFactor"))
     let count = icons.len()
     let titles = prefs.style == 1
-    let want = prefs.icon.to_f64()
-    p.grid = if titles { title_grid(count, want, area.w * 0.9, area.h * 0.85) } else { grid(count, want, area.w * 0.9, area.h * 0.85) }
+    let want = if preview { prefs.icon.to_f64() * 0.55 } else { prefs.icon.to_f64() }
+    let max_w = area.w * if preview { 0.96 } else { 0.9 }
+    let max_h = area.h * if preview { 0.94 } else { 0.85 }
+    let font = prefs.font()
+    let label = if prefs.label == 3 { 0.0 } else { (font * 1.85).round() }
+    p.grid = if titles { title_grid(count, if preview { want * 1.4 } else { want }, prefs.spread(), max_w, max_h) } else { grid(count, want, prefs.spread(), label, max_w, max_h) }
     let g = p.grid
     begin()
     p.scale = scale
     let _ = C.m_f64(p.label, C.sel(c"setContentsScale:"), scale)
-    let _ = C.m1(p.label, C.sel(c"setHidden:"), bit(titles))
-    let _ = C.m_f64(p.glow, C.sel(c"setCornerRadius:"), if titles { 10.0 } else { 18.0 })
+    let _ = C.m_f64(p.label, C.sel(c"setFontSize:"), font)
+    let _ = C.m1(p.label, C.sel(c"setHidden:"), bit(titles || label == 0.0))
+    let _ = C.m_rect(p.tint, C.sel(c"setFrame:"), Rect { x: 0.0, y: 0.0, w: g.width.ceil(), h: g.height.ceil() })
+    let solid = if p.dark() { C.color(0.13, 0.13, 0.14, 1.0) } else { C.color(0.96, 0.96, 0.97, 1.0) }
+    let _ = C.m1(p.tint, C.sel(c"setBackgroundColor:"), solid)
+    C.release(solid)
     while p.cells.len() < count { p.cells.push(layer(p.root, c"CALayer")) }
     if titles { while p.lines.len() < count { p.lines.push(text_layer(p.root, "left")) } }
     let inset = (g.cell - g.icon) / 2.0
@@ -157,9 +183,9 @@ pub fn Panel.arrange(mut p: Panel, icons: [u64], names: [u64], prefs: Prefs) nee
         let _ = C.m1(l, C.sel(c"setContents:"), icons[i])
         let _ = C.m_rect(l, C.sel(c"setFrame:"), Rect { x: x + inset, y: y + inset, w: g.icon, h: g.icon })
     }
-    let size = std.num.clamp<f64>(g.icon * 0.45, 12.0, 20.0)
-    let tall = (size * 1.3).ceil()
-    let ink = p.ink()
+    // The chosen text size, unless the lines had to shrink to fit.
+    let size = std.num.clamp<f64>(font * g.icon / 28.0, 9.0, font * 1.5)
+    let tall = (size * 1.35).ceil()
     for i in 0..p.lines.len() {
         let l = p.lines[i]
         let shown = titles && i < count
@@ -168,15 +194,13 @@ pub fn Panel.arrange(mut p: Panel, icons: [u64], names: [u64], prefs: Prefs) nee
         let (x, y) = cell_at(g, count, i)
         let _ = C.m_f64(l, C.sel(c"setContentsScale:"), scale)
         let _ = C.m_f64(l, C.sel(c"setFontSize:"), size)
-        let _ = C.m1(l, C.sel(c"setForegroundColor:"), ink)
         let _ = C.m1(l, C.sel(c"setString:"), names[i])
         let left = g.cell + 4.0
-        let _ = C.m_rect(l, C.sel(c"setFrame:"), Rect { x: x + left, y: y + ((g.cell - tall) / 2.0).round(), w: g.wide - left - 12.0, h: tall })
+        let _ = C.m_rect(l, C.sel(c"setFrame:"), Rect { x: x + left, y: y + ((g.cell - tall) / 2.0).round(), w: std.num.max<f64>(g.wide - left - 12.0, 0.0), h: tall })
     }
-    C.release(ink)
     let at = Rect { x: area.x + ((area.w - g.width) / 2.0).round(), y: area.y + ((area.h - g.height) / 2.0).round(), w: g.width.ceil(), h: g.height.ceil() }
     p.origin = Point { x: at.x, y: at.y }
-    let _ = C.m_rect_b(p.window, C.sel(c"setFrame:display:"), at, 0)
+    if preview { let _ = C.m_rect(p.blur, C.sel(c"setFrame:"), at) } else { let _ = C.m_rect_b(p.window, C.sel(c"setFrame:display:"), at, 0) }
     commit()
 }
 
@@ -188,26 +212,40 @@ pub fn Panel.rename(p: Panel, index: u64, name: u64) needs { C } {
     commit()
 }
 
-pub fn Panel.select(p: Panel, count: u64, index: u64, name: u64) needs { C } {
+priv fn accent(alpha: f64) -> u64 needs { C } {
+    let c = C.m0(C.cls(c"NSColor"), C.sel(c"controlAccentColor"))
+    C.m0(C.m_f64(c, C.sel(c"colorWithAlphaComponent:"), alpha), C.sel(c"CGColor"))
+}
+
+pub fn Panel.select(p: Panel, count: u64, index: u64, name: u64, prefs: Prefs) needs { C } {
     if index >= count { return }
     let g = p.grid
     let (x, y) = cell_at(g, count, index)
     let dark = p.dark()
     let v: f64 = if dark { 1.0 } else { 0.0 }
     begin()
-    let fill = C.color(v, v, v, if dark { 0.18 } else { 0.12 })
+    let soft = C.color(v, v, v, if dark { 0.18 } else { 0.12 })
     let ink = p.ink()
-    let _ = C.m1(p.glow, C.sel(c"setBackgroundColor:"), fill)
+    let _ = C.m1(p.glow, C.sel(c"setBackgroundColor:"), match prefs.highlight { 0 => soft, 1 => accent(0.9), _ => 0 })
+    let _ = C.m1(p.glow, C.sel(c"setBorderColor:"), accent(1.0))
+    let _ = C.m_f64(p.glow, C.sel(c"setBorderWidth:"), if prefs.highlight == 2 { if prefs.style == 1 { 2.0 } else { 3.0 } } else { 0.0 })
     let _ = C.m1(p.label, C.sel(c"setForegroundColor:"), ink)
-    C.release(fill)
+    if prefs.style == 1 {
+        let on_accent = C.m0(C.m0(C.cls(c"NSColor"), C.sel(c"alternateSelectedControlTextColor")), C.sel(c"CGColor"))
+        for i in 0..std.num.min<u64>(count, p.lines.len()) {
+            let _ = C.m1(p.lines[i], C.sel(c"setForegroundColor:"), if i == index && prefs.highlight == 1 { on_accent } else { ink })
+        }
+    }
+    C.release(soft)
     C.release(ink)
     let _ = C.m_rect(p.glow, C.sel(c"setFrame:"), Rect { x, y, w: g.wide, h: g.cell })
     if g.label > 0.0 {
-        // The name may be wider than its icon, but never leaves the panel.
-        let w = std.num.min<f64>(std.num.max<f64>(g.cell * 2.6, 260.0), g.width - 24.0)
-        let left = std.num.clamp<f64>(x + g.cell / 2.0 - w / 2.0, 12.0, g.width - 12.0 - w)
-        let _ = C.m_rect(p.label, C.sel(c"setFrame:"), Rect { x: left, y: y - LABEL + 3.0, w, h: 18.0 })
+        // Centred under its icon while it fits, then as wide as it may get without leaving the panel.
         let _ = C.m1(p.label, C.sel(c"setString:"), name)
+        let most = std.num.min<f64>(std.num.max<f64>(g.cell * 2.6, 300.0), g.width - 24.0)
+        let w = std.num.min<f64>(C.m_get_size(p.label, C.sel(c"preferredFrameSize")).x.ceil() + 2.0, most)
+        let left = std.num.clamp<f64>(x + g.cell / 2.0 - w / 2.0, 12.0, g.width - 12.0 - w)
+        let _ = C.m_rect(p.label, C.sel(c"setFrame:"), Rect { x: left, y: y - g.label + 2.0, w, h: (prefs.font() * 1.4).ceil() })
     }
     commit()
 }
@@ -220,11 +258,14 @@ pub fn Panel.show(p: Panel) needs { C } {
 
 pub fn Panel.hide(p: Panel) needs { C } { let _ = C.m1(p.window, C.sel(c"orderOut:"), 0) }
 
+/// Sharp at the chosen size on a Retina screen, without holding more pixels than that.
+pub fn icon_side(points: u64) -> u64 { std.num.clamp<u64>(points * 2, 128, 512) }
+
 /// Draws an app's icon once into plain pixels, so the first time it appears is as fast as the hundredth.
-pub fn render_icon(app: u64) -> u64 needs { C } {
+pub fn render_icon(app: u64, side: u64) -> u64 needs { C } {
     let image = C.m0(app, C.sel(c"icon"))
+    if image == 0 { image = C.m1(C.cls(c"NSImage"), C.sel(c"imageNamed:"), ns("NSApplicationIcon")) }
     if image == 0 { return 0 }
-    let side: u64 = 336
     let r = Rect { x: 0.0, y: 0.0, w: side.to_f64(), h: side.to_f64() }
     let cg = C.m_image(image, C.sel(c"CGImageForProposedRect:context:hints:"), mut r, 0, 0)
     if cg == 0 { return 0 }

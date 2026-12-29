@@ -70,6 +70,28 @@ pub fn State.show_status(mut s: State) needs { C } {
     C.drop(menu)
 }
 
+/// The size slider. Icons are only redrawn once it is let go, so dragging stays smooth.
+pub fn State.resized(mut s: State, points: u64, done: bool) needs { C } {
+    s.prefs.icon = std.num.clamp<u64>(points, 48, 256)
+    if done && icon_side(s.prefs.icon) != s.icon_side { s.redraw_icons() }
+    s.update_preview()
+    if done { s.prefs.save() }
+}
+
+/// Lets Cmd+W and Cmd+Q work in the Settings window.
+pub fn main_menu(target: u64) -> u64 needs { C } {
+    let bar = C.m0(C.m0(C.cls(c"NSMenu"), C.sel(c"alloc")), C.sel(c"init"))
+    let holder = C.m0(C.m0(C.cls(c"NSMenuItem"), C.sel(c"alloc")), C.sel(c"init"))
+    let menu = C.m0(C.m0(C.cls(c"NSMenu"), C.sel(c"alloc")), C.sel(c"init"))
+    let _ = C.m3(menu, C.sel(c"addItemWithTitle:action:keyEquivalent:"), ns("Close"), C.sel(c"performClose:"), ns("w"))
+    let quit = C.m3(menu, C.sel(c"addItemWithTitle:action:keyEquivalent:"), ns("Quit BloodTab"), C.sel(c"pick:"), ns("q"))
+    let _ = C.m1(quit, C.sel(c"setTarget:"), target)
+    let _ = C.m1(quit, C.sel(c"setTag:"), 9)
+    let _ = C.m1(holder, C.sel(c"setSubmenu:"), menu)
+    let _ = C.m1(bar, C.sel(c"addItem:"), holder)
+    bar
+}
+
 pub fn State.picked(mut s: State, tag: u64) needs { C, Sky } {
     if tag >= HIDE_APP {
         if s.find((tag - HIDE_APP).to_i32()) is .Some(a) { s.prefs.toggle_app(s.apps[a].id) }
@@ -81,7 +103,6 @@ pub fn State.picked(mut s: State, tag: u64) needs { C, Sky } {
     } else if tag >= 100 {
         let n = tag % 10
         match tag / 10 {
-            10 => if n < SIZES.len() { s.prefs.icon = SIZES[n] }
             11 => if n < DELAYS.len() { s.prefs.delay_ms = DELAYS[n] }
             12 => {
                 s.prefs.hold = n
@@ -89,12 +110,15 @@ pub fn State.picked(mut s: State, tag: u64) needs { C, Sky } {
             }
             13 => s.prefs.style = n
             14 => s.prefs.label = n
-            15 => {
-                s.prefs.theme = n
-                s.panel.set_theme(n)
-            }
+            15 => s.prefs.theme = n
             16 => s.prefs.screen = n
-            _ => s.prefs.per_app = n == 1
+            17 => s.prefs.per_app = n == 1
+            18 => s.prefs.highlight = n
+            19 => s.prefs.background = n
+            20 => s.prefs.corners = n
+            21 => s.prefs.text_size = n
+            22 => s.prefs.spacing = n
+            _ => ()
         }
     } else {
         match tag {
@@ -109,9 +133,17 @@ pub fn State.picked(mut s: State, tag: u64) needs { C, Sky } {
             11 => s.prefs.rules.hidden_apps = !s.prefs.rules.hidden_apps
             12 => s.prefs.rules.other_desktops = !s.prefs.rules.other_desktops
             13 => s.open_settings()
+            14 => {
+                s.prefs.reset()
+                s.bind()
+                s.show_status()
+                s.redraw_icons()
+            }
             _ => ()
         }
     }
+    s.panel.dress(s.prefs)
+    s.update_preview()
     s.log("picked $tag: style ${s.prefs.style} icon ${s.prefs.icon} label ${s.prefs.label} theme ${s.prefs.theme} per_app ${s.prefs.per_app} minimized ${s.prefs.rules.minimized} hidden ${s.prefs.hidden.len()}")
     s.prefs.save()
 }

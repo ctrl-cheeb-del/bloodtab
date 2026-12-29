@@ -43,6 +43,7 @@ pub extern service C {
     fn m_rect_3(o: u64, s: u64, move r: Rect, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend"
     fn m_image_size(o: u64, s: u64, image: u64, move size: Point) -> u64 = "objc_msgSend"
     fn m_get_rect(o: u64, s: u64) -> Rect = "objc_msgSend"
+    fn m_get_size(o: u64, s: u64) -> Point = "objc_msgSend"
     fn m_get_point(o: u64, s: u64) -> Point = "objc_msgSend"
     fn m_image(o: u64, s: u64, mut r: Rect, a: u64, b: u64) -> u64 = "objc_msgSend"
 
@@ -118,6 +119,8 @@ pub shareable extern service Cb {
     @c_symbol("bt_menu") fn menu() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("bt_pick") fn pick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("bt_apps") fn apps() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("bt_theme") fn theme() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("bt_rebuild") fn rebuild() -> std.ffi.CFn<fn(u64) -> ()>
     @c_symbol("bt_reopen") fn reopen() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u8>
     @c_symbol("bt_ax_work") fn ax_work() -> std.ffi.CFn<fn(u64) -> ()>
     @c_symbol("bt_ax_done") fn ax_done() -> std.ffi.CFn<fn(u64) -> ()>

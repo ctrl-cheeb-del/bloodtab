@@ -69,10 +69,14 @@ test "stepping always stays inside the list and forward then back returns" (seed
 }
 
 test "every icon or title is inside the panel and is what you hit when you click it" (seed: u64, mut random: std.Tape) {
-    let count = random.pick(120) + 1
+    let count = random.pick(300) + 1
     let max_w = (random.pick(3000) + 700).to_f64()
-    for g in [grid(count, 128.0, max_w, 1000.0), title_grid(count, 128.0, max_w, 1000.0)] {
+    let want = (random.pick(209) + 48).to_f64()
+    let spread = 1.06 + random.pick(27).to_f64() / 100.0
+    let label = random.pick(31).to_f64()
+    for g in [grid(count, want, spread, label, max_w, 700.0), title_grid(count, want, spread, max_w, 700.0)] {
         assert g.width <= max_w + 0.01
+        assert g.height <= 700.0
         for i in 0..count {
             let (x, y) = cell_at(g, count, i)
             assert x >= 0.0 && x + g.wide <= g.width + 0.01
@@ -94,4 +98,15 @@ test "each hiding rule removes only its own kind of window" {
     assert !no_hidden.keep(small, true) && no_hidden.keep(small, false)
     let only_here = Rules { other_desktops: false, ..all }
     assert !only_here.keep(away, false) && only_here.keep(here, false) && only_here.keep(small, false)
+}
+
+test "hostile window titles become one short plain line" {
+    assert clean("") == ""
+    assert clean("  \n\t ") == ""
+    assert clean("a\r\nb\t\tc ") == "a b c"
+    assert clean("safe\u{202E}gpj.exe") == "safegpj.exe"
+    assert clean("日本語 🩸 é") == "日本語 🩸 é"
+    let long = ""
+    for _ in 0..5000 { long.push("界") }
+    assert clean(long).len() == 240 * 3
 }
