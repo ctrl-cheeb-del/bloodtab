@@ -227,6 +227,16 @@ priv fn make_classes() -> (u64, u64) needs { C, Cb } {
     (view, target)
 }
 
+/// Better than crashing, and it happens before Apple's own switcher is touched.
+priv fn say_unsupported() needs { C } {
+    let _ = C.m1(C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication")), C.sel(c"activateIgnoringOtherApps:"), 1)
+    let alert = C.m0(C.m0(C.cls(c"NSAlert"), C.sel(c"alloc")), C.sel(c"init"))
+    let _ = C.m1(alert, C.sel(c"setMessageText:"), ns("BloodTab does not work on this version of macOS yet"))
+    let _ = C.m1(alert, C.sel(c"setInformativeText:"), ns("Your normal Command-Tab has not been changed."))
+    let _ = C.m0(alert, C.sel(c"runModal"))
+    C.drop(alert)
+}
+
 /// Two switchers on one shortcut would both answer it.
 priv fn offer_to_quit_other() needs { C } {
     let found = C.m1(C.cls(c"NSRunningApplication"), C.sel(c"runningApplicationsWithBundleIdentifier:"), ns("com.example.switcher"))
@@ -246,7 +256,10 @@ priv fn offer_to_quit_other() needs { C } {
 pub fn main() needs { std.sys.Env } {
     let args = std.os.args()
     provide { std.Unsafe } { provide { C, Sky, Cb, Ax, Os } {
-        let f = Fns.load()
+        let .Some(f) = Fns.load() else {
+            say_unsupported()
+            return
+        }
         if args.contains("--guard") {
             let b: [u8; 8] = [0; 8]
             while Os.read(0, mut b) > 0 {}

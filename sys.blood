@@ -162,10 +162,13 @@ pub struct Fns {
     pub post: u64
 }
 
-pub fn Fns.load() -> Fns needs { C, Sky } {
+/// `None` when this version of macOS has dropped or renamed one of them.
+pub fn Fns.load() -> Option<Fns> needs { C, Sky } {
     let h = C.dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", 1)
-    Fns {
-        cid: Sky.conn(C.dlsym(h, c"SLSMainConnectionID"))
+    let conn = C.dlsym(h, c"SLSMainConnectionID")
+    if conn == 0 { return .None }
+    let f = Fns {
+        cid: Sky.conn(conn)
         spaces: C.dlsym(h, c"SLSCopyManagedDisplaySpaces")
         windows: C.dlsym(h, c"SLSCopyWindowsWithOptionsAndTags")
         query: C.dlsym(h, c"SLSWindowQueryWindows")
@@ -182,6 +185,8 @@ pub fn Fns.load() -> Fns needs { C, Sky } {
         front: C.dlsym(h, c"_SLPSSetFrontProcessWithOptions")
         post: C.dlsym(h, c"SLPSPostEventRecordTo")
     }
+    for p in [f.spaces, f.windows, f.query, f.iter, f.next, f.wid, f.pid, f.parent, f.level, f.tags, f.attributes, f.bounds, f.native_key, f.front, f.post] { if p == 0 { return .None } }
+    .Some(f)
 }
 
 /// Apple's Cmd+Tab, Cmd+Shift+Tab. The setting outlives the process, so every exit path turns it back on.
