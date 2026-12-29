@@ -15,11 +15,14 @@ pub struct Welcome {
     pub timer: u64
     /// Whether we had the permission last time we looked, so losing it is noticed.
     pub had: bool
+    /// A dead permission is cleared once per launch. macOS does not list us again while its own dialog is open, so
+    /// clearing on every click would take BloodTab off the list we just sent the person to.
+    pub cleared: bool
     /// Settings opens afterwards the first time.
     pub first_run: bool
 }
 
-pub fn Welcome.new(first_run: bool) -> Welcome { Welcome { window: 0, drawn: std.u64.MAX, step: ASK, timer: 0, had: false, first_run } }
+pub fn Welcome.new(first_run: bool) -> Welcome { Welcome { window: 0, drawn: std.u64.MAX, step: ASK, timer: 0, had: false, cleared: false, first_run } }
 
 priv fn put_view(view: u64, control: u64, move r: Rect) needs { C } {
     let _ = C.m_rect(control, C.sel(c"setFrame:"), r)
@@ -99,14 +102,20 @@ pub fn State.check_trust(mut s: State) needs { C } {
 /// is not working is cleared first and the person gets a fresh one. Only ever our own, and never one that works.
 pub fn State.ask_permission(mut s: State) needs { C } {
     if C.trusted() || s.prefs.scratch { return }
-    let id = C.m0(C.m0(C.cls(c"NSBundle"), C.sel(c"mainBundle")), C.sel(c"bundleIdentifier"))
-    if id != 0 {
-        let args = new_list()
-        for a in [ns("reset"), ns("Accessibility"), id] { let _ = C.m1(args, C.sel(c"addObject:"), a) }
-        let task = C.m2(C.cls(c"NSTask"), C.sel(c"launchedTaskWithLaunchPath:arguments:"), ns("/usr/bin/tccutil"), args)
-        if task != 0 { let _ = C.m0(task, C.sel(c"waitUntilExit")) }
+    if !s.welcome.cleared {
+        s.welcome.cleared = true
+        clear_permission()
+        ask_trust()
     }
-    ask_trust()
     let url = C.m1(C.cls(c"NSURL"), C.sel(c"URLWithString:"), ns("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"))
     let _ = C.m1(workspace(), C.sel(c"openURL:"), url)
+}
+
+priv fn clear_permission() needs { C } {
+    let id = C.m0(C.m0(C.cls(c"NSBundle"), C.sel(c"mainBundle")), C.sel(c"bundleIdentifier"))
+    if id == 0 { return }
+    let args = new_list()
+    for a in [ns("reset"), ns("Accessibility"), id] { let _ = C.m1(args, C.sel(c"addObject:"), a) }
+    let task = C.m2(C.cls(c"NSTask"), C.sel(c"launchedTaskWithLaunchPath:arguments:"), ns("/usr/bin/tccutil"), args)
+    if task != 0 { let _ = C.m0(task, C.sel(c"waitUntilExit")) }
 }
