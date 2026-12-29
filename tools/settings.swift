@@ -14,7 +14,7 @@ func tap(_ e: AXUIElement) { AXUIElementPerformAction(e, "AXPress" as CFString) 
 func named(_ t: String) -> AXUIElement? { all(window()!).first { ["AXRadioButton", "AXCheckBox", "AXButton"].contains(str($0, "AXRole")) && [str($0, "AXTitle"), str($0, "AXDescription")].contains(t) } }
 let rounds = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2])! : 0
 // Never touch what reaches outside the app: login, the hold key, system permissions, the window's own buttons.
-let off = ["Start at Login", "Command", "Option", "Control", "Allow in System Settings…", ""]
+let off = ["Start at Login", "Command", "Option", "Control", "Turn On…", ""]
 if rounds == 0 {
   for t in ["Titles", "Tight", "Large", "Outline", "Solid", "Square", "Dark"] { if let e = named(t) { tap(e); usleep(60000) } else { print("missing", t) } }
   if let s = all(w).first(where: { str($0, "AXRole") == "AXSlider" }) { for _ in 0..<5 { AXUIElementPerformAction(s, "AXIncrement" as CFString); usleep(30000) } } else { print("missing slider") }

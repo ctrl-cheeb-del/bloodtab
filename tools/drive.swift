@@ -1,5 +1,6 @@
 // Presses real keys and watches the screen from outside, the same way for any switcher.
 //   drive idle | look <pid> <opt|cmd> <png> | race <pid> <opt|cmd> <rounds> | flick <opt|cmd> <rounds>
+//   drive burst x <opt|cmd> <rounds> <apps> [gaps] | keys <pid> <opt|cmd> <codes> <release|esc|click:N/COUNT>
 import AppKit
 @_silgen_name("GetFrontProcess") func GetFrontProcess(_ p: UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
 @_silgen_name("GetProcessPID") func GetProcessPID(_ p: UnsafePointer<ProcessSerialNumber>, _ pid: UnsafeMutablePointer<pid_t>) -> OSStatus

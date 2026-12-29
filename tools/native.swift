@@ -1,4 +1,4 @@
-// Is Apple's own Cmd+Tab on?
+// Is Apple's own Cmd+Tab on? `native on` and `native off` change it.
 import Foundation
 typealias F = @convention(c) (Int32) -> Bool
 let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", 1)

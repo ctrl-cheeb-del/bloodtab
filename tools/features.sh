@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.."
 [ "$(build/drive idle | cut -d. -f1)" -ge 45 ] || { echo BUSY; exit 3; }
 export CHAIN=1
-build/bloodtab --hold-option --trace > /tmp/bt.log 2>&1 & p=$!
+build/bloodtab --hold-option --trace > build/features.log 2>&1 & p=$!
 sleep 1
 all() { build/bloodtab --hold-option --list 2>&1; }
 list() { all | grep crowd; }
