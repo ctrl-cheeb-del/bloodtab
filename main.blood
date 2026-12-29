@@ -1,3 +1,4 @@
+/// Starts the app, and the functions macOS calls. Each one borrows the state, does its work and puts it back.
 namespace bloodtab
 
 @c_fn("bt_hotkey")
@@ -220,6 +221,48 @@ priv fn offer_to_quit_other() needs { C } {
     C.drop(alert)
 }
 
+const NEVER: f64 = 1000000000.0
+
+/// A repeating timer that sleeps until someone gives it a date.
+priv fn new_timer(ctx: u64, every: f64, f: std.ffi.CFn<fn(u64, u64) -> ()>) -> u64 needs { C, std.Unsafe } {
+    let t = C.timer(0, C.now() + NEVER, every, 0, 0, f, TimerCtx { version: 0, info: ctx, retain: 0, release: 0, describe: 0 })
+    C.add_timer(C.main_loop(), t, C.common_modes().read())
+    t
+}
+
+/// Hotkeys, apps coming and going, and changes of theme.
+priv fn listen(ctx: u64, target: u64) needs { C, Cb } {
+    let handler: u64 = 0
+    let _ = C.handler(C.target(), Cb.hotkey(), 1, [EventSpec { class: 0x6B657962, kind: 5 }], ctx, mut handler)
+    let observe = C.sel(c"addObserver:selector:name:object:")
+    let center = C.m0(workspace(), C.sel(c"notificationCenter"))
+    for name in ["NSWorkspaceDidLaunchApplicationNotification", "NSWorkspaceDidTerminateApplicationNotification", "NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceActiveSpaceDidChangeNotification", "NSWorkspaceDidWakeNotification"] {
+        let _ = C.m4(center, observe, target, C.sel(c"apps:"), ns(name), 0)
+    }
+    let shared = C.m0(C.cls(c"NSDistributedNotificationCenter"), C.sel(c"defaultCenter"))
+    for name in ["AppleInterfaceThemeChangedNotification", "AppleIconAppearanceThemeChangedNotification"] {
+        let _ = C.m4(shared, observe, target, C.sel(c"theme:"), ns(name), 0)
+    }
+}
+
+priv fn new_state(f: Fns, move prefs: Prefs, view_class: u64, target: u64, first_run: bool, trace: bool) -> State needs { C, Ax } {
+    let event = C.cls(c"NSEvent")
+    State {
+        f, me: C.getpid(), target, trace
+        icon_side: icon_side(prefs.icon), prefs: move prefs
+        panel: Panel.new(view_class, false), preview: Panel.new(view_class, true)
+        settings: 0, tab: std.num.min<u64>(number("tab", 0), 2), welcome: Welcome.new(first_run), status: 0
+        apps: [], order: [], list: [], titles: [], title_for: 0, demo: number("demo", 0)
+        index: 0, active: false, shown: false, started: 0, reread: 0, stepped: 0
+        held: 0, held_at: 0, got: 0, base: 0, released: 0
+        repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64()
+        repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64()
+        switched_to: 0, switched_at: 0, awaited: 0, returning: false, lifts: 0, lifted: 0
+        timer: 0, main_keys: [], extra_keys: [], worker: Ax.queue(c"bloodtab.accessibility", 0)
+        took_native: false, guarded: false
+    }
+}
+
 pub fn main() needs { std.sys.Env } {
     let args = std.os.args()
     provide { std.Unsafe } { provide { C, Sky, Cb, Ax, Os } {
@@ -240,15 +283,7 @@ pub fn main() needs { std.sys.Env } {
         if prefs.hold == 0 && !args.contains("--no-alert") { offer_to_quit_other() }
         let (view_class, target_class) = make_classes()
         let target = C.m0(C.m0(target_class, C.sel(c"alloc")), C.sel(c"init"))
-        let event = C.cls(c"NSEvent")
-        let s = State {
-            f, me: C.getpid(), settings: 0, welcome: Welcome.new(first_run), titles: [], tab: std.num.min<u64>(number("tab", 0), 2), icon_side: icon_side(prefs.icon), demo: number("demo", 0), prefs: move prefs, panel: Panel.new(view_class, false), preview: Panel.new(view_class, true), apps: [], order: [], list: [], index: 0,
-            active: false, shown: false, started: 0, reread: 0, held: 0, held_at: 0, got: 0, base: 0, released: 0, stepped: 0,
-            repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64(),
-            repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64(),
-            switched_to: 0, switched_at: 0, awaited: 0, returning: false, lifts: 0, lifted: 0, title_for: 0, timer: 0, main_keys: [], extra_keys: [],
-            worker: Ax.queue(c"bloodtab.accessibility", 0), target, status: 0, trace: args.contains("--trace"), took_native: false, guarded: false,
-        }
+        let s = new_state(f, move prefs, view_class, target, first_run, args.contains("--trace"))
         s.panel.dress(s.prefs)
         learn_all(mut s)
         let _ = s.refresh()
@@ -259,23 +294,11 @@ pub fn main() needs { std.sys.Env } {
         let _ = C.set_ivar(target, c"ctx", ctx)
         let _ = C.m1(app, C.sel(c"setDelegate:"), target)
 
-        let timer = C.timer(0, C.now() + 1000000000.0, 0.001, 0, 0, Cb.tick(), TimerCtx { version: 0, info: ctx, retain: 0, release: 0, describe: 0 })
-        C.add_timer(C.main_loop(), timer, C.common_modes().read())
-        let handler: u64 = 0
-        let _ = C.handler(C.target(), Cb.hotkey(), 1, [EventSpec { class: 0x6B657962, kind: 5 }], ctx, mut handler)
-        let center = C.m0(workspace(), C.sel(c"notificationCenter"))
-        for name in ["NSWorkspaceDidLaunchApplicationNotification", "NSWorkspaceDidTerminateApplicationNotification", "NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceActiveSpaceDidChangeNotification", "NSWorkspaceDidWakeNotification"] {
-            let _ = C.m4(center, C.sel(c"addObserver:selector:name:object:"), target, C.sel(c"apps:"), ns(name), 0)
-        }
-        let shared = C.m0(C.cls(c"NSDistributedNotificationCenter"), C.sel(c"defaultCenter"))
-        for name in ["AppleInterfaceThemeChangedNotification", "AppleIconAppearanceThemeChangedNotification"] {
-            let _ = C.m4(shared, C.sel(c"addObserver:selector:name:object:"), target, C.sel(c"theme:"), ns(name), 0)
-        }
+        listen(ctx, target)
         let _ = C.m1(app, C.sel(c"setMainMenu:"), main_menu(target))
         let ready = std.hot.box_take<State>(ctx)
-        ready.timer = timer
-        ready.welcome.timer = C.timer(0, C.now() + 1000000000.0, 0.5, 0, 0, Cb.watch(), TimerCtx { version: 0, info: ctx, retain: 0, release: 0, describe: 0 })
-        C.add_timer(C.main_loop(), ready.welcome.timer, C.common_modes().read())
+        ready.timer = new_timer(ctx, 0.001, Cb.tick())
+        ready.welcome.timer = new_timer(ctx, 0.5, Cb.watch())
         ready.welcome.had = C.trusted()
         ready.bind()
         ready.show_status()
