@@ -23,7 +23,7 @@ BloodTab walks you through the one permission it needs, Accessibility. If you ha
 
 Only tested on macOS 26.6. It uses private macOS functions, so an update can break it.
 
-## Keys
+## Keybinds
 
 Hold Command and press Tab. While holding:
 
@@ -35,18 +35,6 @@ Hold Command and press Tab. While holding:
 | W, M | Close or minimize the window |
 | Q, H | Quit or hide the app |
 
-## Private
-
-BloodTab can't see what you type and never connects to the internet. Accessibility is only used to bring windows forward, read their titles, and close or minimize them when you ask.
-
-## Fast
-
-On an M5 Max, a switch takes about 3 ms after you let go. Icons appear after 60 ms, and 50 of those are a pause so quick taps don't flash. You can turn that off.
-
-## Hacking
-
-Start with `model.blood`, which holds the rules, and `app.blood`, which runs a switch. Test with `blood test model_tests.blood`. The scripts in `tools/` press real keys and draw every style.
-
-Thanks to the [Hammerspoon](https://github.com/Hammerspoon/hammerspoon/issues/370) and [yabai](https://github.com/koekeishiya/yabai) communities, who worked out how to focus a window.
+## License
 
 [MIT](LICENSE)
