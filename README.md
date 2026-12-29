@@ -22,7 +22,7 @@ Apple's switcher always shows Finder, even with no window open, and shows one ic
 | W, M | Close or minimize the window |
 | Q, H | Quit or hide the app |
 
-There are no window thumbnails. If you want those, use another switcher, which does far more than this.
+There are no window thumbnails.
 
 ## Install
 
@@ -50,15 +50,15 @@ Found a security problem? Please report it privately through GitHub's Security t
 
 ## How fast
 
-Measured on an M5 Max with macOS 26.6, using real key presses, against the Another switcher 7.21.1 I was using. That is an old version, so do not read this as a comparison with today's Another switcher.
+Measured on an M5 Max with macOS 26.6, using real key presses.
 
-| Median | BloodTab | Another switcher 7.21.1 |
-|---|---|---|
-| Tab pressed to icons on screen | 60 ms | 123 ms |
-| Key released to app switched | 3 ms | 7 ms |
-| Memory | 17 MB | 183 MB |
+| | Median |
+|---|---|
+| Tab pressed to icons on screen | 60 ms |
+| Key released to app switched | 3 ms |
+| Memory, just after launch | 17 MB |
 
-Most of the first row is a choice: BloodTab waits 50 ms before showing icons and Another switcher waits 100, so that a quick tap switches without a flash. Memory for Another switcher was after a day of use, BloodTab's after seconds.
+50 of those 60 ms are on purpose: a quick tap switches without the icons flashing up. You can turn that wait off.
 
 How:
 
@@ -106,7 +106,7 @@ To look inside, run `build/bloodtab --hold-option` with `--list`, `--bench` or `
 
 ## Thanks
 
-To another switcher, whose notes on how macOS handles windows saved days of guessing, and to the [Hammerspoon](https://github.com/Hammerspoon/hammerspoon/issues/370) and [yabai](https://github.com/koekeishiya/yabai) communities, who worked out how to focus a window. No code was copied from Another switcher.
+To the [Hammerspoon](https://github.com/Hammerspoon/hammerspoon/issues/370) and [yabai](https://github.com/koekeishiya/yabai) communities, who worked out how to focus a window.
 
 ## License
 

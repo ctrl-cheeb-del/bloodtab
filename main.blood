@@ -127,7 +127,7 @@ pub fn on_apps(this: u64, cmd: u64, note: u64) {
         let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
         s.forget_dead()
         learn_all(mut s)
-        // Another switcher turns Apple's switcher back on when it quits.
+        // Another switcher may turn Apple's back on when it quits.
         if s.took_native { s.f.native_switcher(false) }
         let _ = s.refresh()
         s.check_trust()
@@ -205,22 +205,6 @@ priv fn say_unsupported() needs { C } {
     C.drop(alert)
 }
 
-/// Two switchers on one shortcut would both answer it.
-priv fn offer_to_quit_other() needs { C } {
-    let found = C.m1(C.cls(c"NSRunningApplication"), C.sel(c"runningApplicationsWithBundleIdentifier:"), ns("com.example.switcher"))
-    if C.count(found) == 0 { return }
-    let alert = make(c"NSAlert")
-    let _ = C.m1(alert, C.sel(c"setMessageText:"), ns("Another switcher is running too"))
-    let _ = C.m1(alert, C.sel(c"setInformativeText:"), ns("Both apps would answer the same shortcut."))
-    let _ = C.m1(alert, C.sel(c"addButtonWithTitle:"), ns("Quit Another switcher"))
-    let _ = C.m1(alert, C.sel(c"addButtonWithTitle:"), ns("Keep Both"))
-    come_forward()
-    if C.m0(alert, C.sel(c"runModal")) == 1000 {
-        for i in 0..C.count(found) { let _ = C.m0(C.at(found, i), C.sel(c"terminate")) }
-    }
-    C.drop(alert)
-}
-
 const NEVER: f64 = 1000000000.0
 
 /// A repeating timer that sleeps until someone gives it a date.
@@ -280,7 +264,6 @@ pub fn main() needs { std.sys.Env } {
         let first_run = never_saved()
         let prefs = Prefs.load(beside || args.contains("--scratch"))
         if beside { prefs.hold = 1 }
-        if prefs.hold == 0 && !args.contains("--no-alert") { offer_to_quit_other() }
         let (view_class, target_class) = make_classes()
         let target = C.m0(C.m0(target_class, C.sel(c"alloc")), C.sel(c"init"))
         let s = new_state(f, move prefs, view_class, target, first_run, args.contains("--trace"))
