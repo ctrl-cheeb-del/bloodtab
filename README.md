@@ -6,7 +6,7 @@ A fast Cmd+Tab for macOS, written only in [Blood](https://blood-lang.org). One i
 
 Hold Cmd, press Tab. While holding: Tab or arrows move, Shift+Tab or `` ` `` goes back, click picks, Esc cancels, Q quits, W closes, M minimises, H hides. Settings open from the drop in the menu bar, or by opening the app again: icons or titles, size, spacing, text, selection, background, corners, theme, screen, which windows are listed, apps to never show, hold key and delay.
 
-Switching works without permissions. Accessibility adds window titles, W and M, and picks the exact window inside an app that has several.
+It needs Accessibility. Without it macOS often makes the new app active and leaves the old window on top (28 of 60 real switches). It also gives window titles, W and M.
 
 ## Build
 
@@ -28,6 +28,9 @@ On an Apple Silicon Mac with Blood 0.0.26: `./package.sh`, then copy `build/Bloo
 - Turning off Apple's Cmd+Tab outlives the process. A small second process (`--guard`) waits for the app to end, however it ends, and turns it back on.
 
 - After weeks without a restart, macOS's app serial number can pass 32 bits, and every newly opened app then starts frozen (`ps` shows `T`). `lsappinfo list` shows serials starting `0x1-`. Seen on 26.6 after 32 days. Not us: restart the Mac.
+
+- The Accessibility switch belongs to one exact signature. After a build signed differently it still looks on but does nothing: `tccutil reset Accessibility dev.cheeb.bloodtab`, then turn it on again. Always install a build signed with the Developer ID.
+- A test started from a terminal, SSH or T3 Code borrows that program's permission. Only the installed app opened with `open`, driven with real key presses, shows what a person gets.
 
 ## Tests
 
