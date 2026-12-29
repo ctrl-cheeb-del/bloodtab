@@ -58,7 +58,9 @@ pub fn on_menu(this: u64, cmd: u64, menu: u64) {
 pub fn on_pick(this: u64, cmd: u64, sender: u64) {
     provide { std.Unsafe } { provide { C, Sky } {
         let ctx = context(this)
-        let tag = C.m0(sender, C.sel(c"tag"))
+        // A pop-up button's own tag is -1. The chosen item's tag is the one that matters.
+        let popup = C.m1(sender, C.sel(c"isKindOfClass:"), C.cls(c"NSPopUpButton")) & 255 != 0
+        let tag = C.m0(sender, if popup { C.sel(c"selectedTag") } else { C.sel(c"tag") })
         let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
         s.picked(tag)
         if tag == 9 { s.give_back() }
@@ -82,15 +84,13 @@ pub fn on_apps(this: u64, cmd: u64, note: u64) {
     } }
 }
 
-/// Opening the app again brings a hidden menu bar icon back.
+/// Opening the app again opens Settings, which is the way back when the menu bar icon is hidden.
 @c_fn("bt_reopen")
 pub fn on_reopen(this: u64, cmd: u64, app: u64, visible: u64) -> u8 {
     provide { std.Unsafe } { provide { C } {
         let ctx = context(this)
         let .Some(s) = std.hot.try_box_take<State>(ctx) else { return 0 }
-        s.prefs.menu_icon = true
-        s.prefs.save()
-        s.show_status()
+        s.open_settings()
         let _ = std.hot.try_box_put<State>(ctx, move s)
     } }
     0
@@ -204,8 +204,10 @@ pub fn main() needs { std.sys.Env } {
         }
         let app = C.m0(C.cls(c"NSApplication"), C.sel(c"sharedApplication"))
         let _ = C.m1(app, C.sel(c"setActivationPolicy:"), 1)
-        let prefs = Prefs.load()
-        if args.contains("--hold-option") { prefs.hold = 1 }
+        let beside = args.contains("--hold-option")
+        let first_run = never_saved()
+        let prefs = Prefs.load(beside || args.contains("--scratch"))
+        if beside { prefs.hold = 1 }
         if prefs.hold == 0 {
             if !args.contains("--no-alert") { offer_to_quit_other() }
             start_guard()
@@ -214,13 +216,14 @@ pub fn main() needs { std.sys.Env } {
         let target = C.m0(C.m0(target_class, C.sel(c"alloc")), C.sel(c"init"))
         let event = C.cls(c"NSEvent")
         let s = State {
-            f, me: C.getpid(), prefs: move prefs, panel: Panel.new(view_class), apps: [], order: [], list: [], index: 0,
+            f, me: C.getpid(), settings: 0, titles: [], prefs: move prefs, panel: Panel.new(view_class), apps: [], order: [], list: [], index: 0,
             active: false, shown: false, started: 0, reread: 0, held: 0, held_at: 0, got: 0, base: 0, released: 0, stepped: 0,
             repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64(),
             repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64(),
             switched_to: 0, switched_at: 0, awaited: 0, title_for: 0, timer: 0, main_keys: [], extra_keys: [],
             worker: Ax.queue(c"bloodtab.accessibility", 0), target, status: 0, trace: args.contains("--trace"), took_native: false,
         }
+        s.panel.set_theme(s.prefs.theme)
         learn_all(mut s)
         let _ = s.refresh()
         s.paint_blank()
@@ -250,6 +253,17 @@ pub fn main() needs { std.sys.Env } {
         if args.contains("--picture") {
             picture(mut ready)
             return
+        }
+        if args.contains("--picture-settings") {
+            ready.open_settings()
+            let soon = C.m_f64(C.cls(c"NSDate"), C.sel(c"dateWithTimeIntervalSinceNow:"), 0.5)
+            let _ = C.m1(C.m0(C.cls(c"NSRunLoop"), C.sel(c"currentRunLoop")), C.sel(c"runUntilDate:"), soon)
+            save_window(ready.settings, "/tmp/bloodtab.png")
+            return
+        }
+        if first_run && !ready.prefs.scratch {
+            ready.prefs.save()
+            ready.open_settings()
         }
         if args.contains("--bench") {
             bench(mut ready)

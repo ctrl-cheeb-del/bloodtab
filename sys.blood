@@ -13,6 +13,7 @@ pub extern service C {
     fn ticks() -> u64 = "mach_absolute_time"
     fn write(fd: i32, bytes: [u8]) -> i64 = "write"
     fn getpid() -> i32 = "getpid"
+    fn path_of(pid: i32, mut b: [u8]) -> i32 = "proc_pidpath"
 
     fn cls(name: std.ffi.CStr) -> u64 = "objc_getClass"
     fn sel(name: std.ffi.CStr) -> u64 = "sel_registerName"
@@ -201,3 +202,13 @@ pub fn text(o: u64) -> str needs { C } {
 pub fn micros(ticks: u64) -> u64 { ticks * 125 / 3000 }
 
 pub fn bit(b: bool) -> u64 { if b { 1 } else { 0 } }
+
+/// The file name of a running program, for the ones macOS has no app record of.
+pub fn program_name(pid: i32) -> str needs { C } {
+    let b: [u8; 4096] = [0; 4096]
+    let n = C.path_of(pid, mut b)
+    if n <= 0 { return "" }
+    let path = std.text.from_utf8_slice(b[..n.to_u64()]) catch { std.Malformed { .. } => return "" }
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}

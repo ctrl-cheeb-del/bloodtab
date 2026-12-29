@@ -68,15 +68,30 @@ test "stepping always stays inside the list and forward then back returns" (seed
     assert first_pick(5, true, true) == 4
 }
 
-test "every icon is inside the panel and is what you hit when you click it" (seed: u64, mut random: std.Tape) {
+test "every icon or title is inside the panel and is what you hit when you click it" (seed: u64, mut random: std.Tape) {
     let count = random.pick(120) + 1
     let max_w = (random.pick(3000) + 700).to_f64()
-    let g = grid(count, 128.0, max_w, 1000.0)
-    assert g.width <= max_w
-    for i in 0..count {
-        let (x, y) = cell_at(g, count, i)
-        assert x >= 0.0 && x + g.cell <= g.width + 0.01
-        assert y >= 0.0 && y + g.cell <= g.height
-        assert hit(g, count, x + g.cell / 2.0, y + g.cell / 2.0) == Option.Some(i)
+    for g in [grid(count, 128.0, max_w, 1000.0), title_grid(count, 128.0, max_w, 1000.0)] {
+        assert g.width <= max_w + 0.01
+        for i in 0..count {
+            let (x, y) = cell_at(g, count, i)
+            assert x >= 0.0 && x + g.wide <= g.width + 0.01
+            assert y >= 0.0 && y + g.cell <= g.height
+            assert hit(g, count, x + g.wide / 2.0, y + g.cell / 2.0) == Option.Some(i)
+        }
     }
+}
+
+test "each hiding rule removes only its own kind of window" {
+    let here = win(1, 10, 0)
+    let away = win(2, 10, OFFSCREEN)
+    let small = Win { minimized: true, ..away }
+    let all = Rules { minimized: true, hidden_apps: true, other_desktops: true }
+    assert all.keep(here, false) && all.keep(away, false) && all.keep(small, false) && all.keep(small, true)
+    let no_min = Rules { minimized: false, ..all }
+    assert !no_min.keep(small, false) && no_min.keep(small, true) && no_min.keep(away, false)
+    let no_hidden = Rules { hidden_apps: false, ..all }
+    assert !no_hidden.keep(small, true) && no_hidden.keep(small, false)
+    let only_here = Rules { other_desktops: false, ..all }
+    assert !only_here.keep(away, false) && only_here.keep(here, false) && only_here.keep(small, false)
 }

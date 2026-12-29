@@ -1,7 +1,7 @@
 #!/bin/sh
 # Real key presses against real apps, on Option+Tab so it cannot clash with another switcher. Refuses to run while the Mac is in use.
 cd "$(dirname "$0")/.."
-for i in 1 2 3; do build/crowd$i 1 plain 30 & done
+for i in 1 2 3; do build/crowd$i.app/Contents/MacOS/crowd$i 1 plain 30 & done
 sleep 1.5
 [ "$3" = other ] && { sleep 1; build/drive burst x cmd "${1:-30}" "$(build/bloodtab --hold-option --list 2>&1 | wc -l | tr -d ' ')" "${2:-1000,2500,6000,12000}"; exit; }
 build/bloodtab --hold-option --trace > /tmp/bt.log 2>&1 & p=$!

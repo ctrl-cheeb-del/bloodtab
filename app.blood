@@ -9,9 +9,15 @@ pub struct App {
     pub id: str
 }
 
+/// The last title seen for a window, so it shows at once next time.
+@derive(Copy)
+pub struct Title { pub wid: u32, pub name: u64 }
+
 pub struct State {
     pub f: Fns
     pub me: i32
+    pub settings: u64
+    pub titles: Vec<Title>
     pub prefs: Prefs
     pub panel: Panel
     pub apps: Vec<App>
@@ -119,11 +125,12 @@ pub fn State.learn(mut s: State, pid: i32) -> Option<u64> needs { C } {
     let object = C.m1(C.cls(c"NSRunningApplication"), C.sel(c"runningApplicationWithProcessIdentifier:"), pid.to_u64())
     if object == 0 || C.m0(object, C.sel(c"activationPolicy")) == 2 { return .None }
     let name = C.m0(object, C.sel(c"localizedName"))
+    if name == 0 || C.m0(name, C.sel(c"length")) == 0 { name = ns(program_name(pid)) }
     s.apps.push(App {
         pid
         object: C.retain(object)
         icon: render_icon(object)
-        name: C.retain(if name == 0 { ns("") } else { name })
+        name: C.retain(name)
         id: text(C.m0(object, C.sel(c"bundleIdentifier")))
     })
     .Some(s.apps.len() - 1)
@@ -148,7 +155,7 @@ pub fn front_pid() -> i32 needs { C } {
 
 /// Re-reads every window and updates the recency order. Returns the focused window, or 0.
 pub fn State.refresh(mut s: State) -> u32 needs { C, Sky } {
-    let live = read_windows(s.f, s.me)
+    let live = read_windows(s.f)
     let front: u32 = 0
     // Right after our own switch the app side has not caught up, so our own answer is the true one.
     if micros(C.ticks() - s.switched_at) < 400000 && index_of(live.view_of(), s.switched_to) != std.u64.MAX {
@@ -171,14 +178,15 @@ priv fn State.build(mut s: State) needs { C } {
     for i in 0..s.order.len() {
         let w = s.order[i]
         let .Some(a) = s.learn(w.pid) else { continue }
-        if !s.prefs.hides(s.apps[a].id) { out.push(w) }
+        let app_hidden = w.minimized && C.m0(s.apps[a].object, C.sel(c"isHidden")) & 255 != 0
+        if !s.prefs.hides(s.apps[a].id) && s.prefs.rules.keep(w, app_hidden) { out.push(w) }
     }
     if s.prefs.per_app { out = one_per_app(out.view_of()) }
     if !s.prefs.hide_windowless {
         for a in s.apps {
             if C.m0(a.object, C.sel(c"activationPolicy")) != 0 || s.prefs.hides(a.id) { continue }
             let has = false
-            for w in out { if w.pid == a.pid { has = true } }
+            for w in s.order { if w.pid == a.pid { has = true } }
             if !has { out.push(Win { wid: 0, pid: a.pid, z: OFFSCREEN, minimized: false }) }
         }
     }
@@ -207,7 +215,9 @@ priv fn State.holding(s: State) -> bool needs { C } { C.flags(0) & hold_mask(s.p
 priv fn State.paint(mut s: State) needs { C } {
     let icons: Vec<u64> = []
     for w in s.list { icons.push(if s.find(w.pid) is .Some(a) { s.apps[a].icon } else { 0 }) }
-    s.panel.arrange(icons.view_of(), s.prefs.icon.to_f64())
+    let names: Vec<u64> = []
+    if s.prefs.style == 1 { for w in s.list { names.push(s.name_of(w)) } }
+    s.panel.arrange(icons.view_of(), names.view_of(), s.prefs)
 }
 
 priv fn State.reveal(mut s: State) needs { C, Cb, Ax } {
@@ -216,17 +226,41 @@ priv fn State.reveal(mut s: State) needs { C, Cb, Ax } {
     s.paint()
     s.highlight()
     s.panel.show()
+    s.fetch_titles()
     s.log("shown ${micros(C.ticks() - s.started)}us")
     s.bind_extras()
+}
+
+priv fn State.title_of(s: State, wid: u32) -> u64 {
+    for t in s.titles { if t.wid == wid { return t.name } }
+    0
+}
+
+/// What to call a window, by the chosen setting. Falls back to the app's name until the title is known.
+priv fn State.name_of(s: State, w: Win) -> u64 needs { C } {
+    let .Some(a) = s.find(w.pid) else { return ns("") }
+    let app = s.apps[a].name
+    if s.prefs.label == 3 && s.prefs.style == 0 { return ns("") }
+    let title = s.title_of(w.wid)
+    if title == 0 || s.prefs.label == 1 || s.prefs.label == 3 { return app }
+    if s.prefs.label == 2 { ns("${text(app)}: ${text(title)}") } else { title }
+}
+
+priv fn State.wants_titles(s: State) -> bool needs { C } { (s.prefs.label == 0 || s.prefs.label == 2) && C.trusted() }
+
+/// Drops titles of closed windows, then asks for every visible line's title in the titles style.
+priv fn State.fetch_titles(mut s: State) needs { C, Cb, Ax } {
+    let kept: Vec<Title> = []
+    for t in s.titles { if index_of(s.order.view_of(), t.wid) == std.u64.MAX { C.release(t.name) } else { kept.push(t) } }
+    s.titles = kept
+    if s.prefs.style == 1 && s.wants_titles() { for w in s.list { if w.wid != 0 { s.ask(AX_TITLE, w) } } }
 }
 
 priv fn State.highlight(mut s: State) needs { C, Cb, Ax } {
     if !s.shown { return }
     let .Some(w) = s.selected() else { return }
-    let name: u64 = 0
-    if s.prefs.names && s.find(w.pid) is .Some(a) { name = s.apps[a].name }
-    s.panel.select(s.list.len(), s.index, if name == 0 { ns("") } else { name })
-    if s.prefs.names && w.wid != 0 && s.title_for != w.wid && C.trusted() {
+    s.panel.select(s.list.len(), s.index, s.name_of(w))
+    if s.prefs.style == 0 && w.wid != 0 && s.title_for != w.wid && s.wants_titles() {
         s.title_for = w.wid
         s.ask(AX_TITLE, w)
     }
@@ -282,7 +316,7 @@ priv fn State.await_window(mut s: State) needs { C, Sky } {
     if s.awaited != 0 && micros(now - s.switched_at) < 1500000 {
         if micros(now - s.reread) < 15000 { return }
         s.reread = now
-        let live = read_windows(s.f, s.me)
+        let live = read_windows(s.f)
         let at = index_of(live.view_of(), s.awaited)
         if at == std.u64.MAX || live[at].minimized { return }
         focus_window(s.f, live[at])
@@ -305,12 +339,26 @@ priv fn State.ask(s: State, op: u32, w: Win) needs { Ax, Cb } {
 }
 
 pub fn State.answered(mut s: State, j: Job) needs { C } {
-    if j.op == AX_TITLE && j.title != 0 && s.shown {
-        if s.selected() is .Some(w) {
-            if w.wid == j.wid && C.m0(j.title, C.sel(c"length")) != 0 { s.panel.select(s.list.len(), s.index, j.title) }
+    if j.title == 0 { return }
+    if j.op != AX_TITLE || C.m0(j.title, C.sel(c"length")) == 0 {
+        C.release(j.title)
+        return
+    }
+    s.log("title ${j.wid} ${text(j.title).len()} bytes after ${micros(C.ticks() - s.started)}us")
+    let known = false
+    for t in mut s.titles {
+        if t.wid == j.wid {
+            C.release(t.name)
+            t.name = j.title
+            known = true
         }
     }
-    if j.title != 0 { C.release(j.title) }
+    if !known { s.titles.push(Title { wid: j.wid, name: j.title }) }
+    if !s.shown { return }
+    let i = index_of(s.list.view_of(), j.wid)
+    if i == std.u64.MAX { return }
+    let name = s.name_of(s.list[i])
+    if s.prefs.style == 1 { s.panel.rename(i, name) } else if i == s.index { s.panel.select(s.list.len(), i, name) }
 }
 
 /// Hotkeys are delivered in batches, once per screen refresh, while the key state is live. So in a fast burst Cmd reads as
@@ -466,14 +514,17 @@ pub fn picture(mut s: State) needs { C, Sky, Cb, Ax } {
     s.build()
     s.index = first_pick(s.list.len(), true, false)
     s.reveal()
-    let id = C.m0(s.panel.window, C.sel(c"windowNumber")).to_u32()
-    let inf = std.f64.INFINITY
-    let image = C.screenshot(Rect { x: inf, y: inf, w: 0.0, h: 0.0 }, 8, id, 0)
+    save_window(s.panel.window, "/tmp/bloodtab.png")
     s.finish(false)
+}
+
+pub fn save_window(window: u64, path: str) needs { C } {
+    let inf = std.f64.INFINITY
+    let image = C.screenshot(Rect { x: inf, y: inf, w: 0.0, h: 0.0 }, 8, C.m0(window, C.sel(c"windowNumber")).to_u32(), 0)
     if image == 0 { return }
     let rep = C.m1(C.m0(C.cls(c"NSBitmapImageRep"), C.sel(c"alloc")), C.sel(c"initWithCGImage:"), image)
     let png = C.m2(rep, C.sel(c"representationUsingType:properties:"), 4, C.m0(C.cls(c"NSDictionary"), C.sel(c"dictionary")))
-    let _ = C.m2(png, C.sel(c"writeToFile:atomically:"), ns("/tmp/bloodtab.png"), 1)
+    let _ = C.m2(png, C.sel(c"writeToFile:atomically:"), ns(path), 1)
 }
 
 /// `bloodtab --list`: what Cmd+Tab would show right now.

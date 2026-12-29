@@ -4,9 +4,9 @@ A fast Cmd+Tab for macOS, written only in [Blood](https://blood-lang.org). One i
 
 ## Use
 
-Hold Cmd, press Tab. While holding: Tab or arrows move, Shift+Tab or `` ` `` goes back, click picks, Esc cancels, Q quits, W closes, M minimises, H hides. Settings are under the drop in the menu bar. If you hide it, open the app again to bring it back.
+Hold Cmd, press Tab. While holding: Tab or arrows move, Shift+Tab or `` ` `` goes back, click picks, Esc cancels, Q quits, W closes, M minimises, H hides. Settings open from the drop in the menu bar, or by opening the app again: icons or titles, size, text, theme, screen, which windows are listed, apps to never show, hold key and delay.
 
-It needs no permissions to switch. Accessibility is optional and adds window titles, W and M.
+Switching works without permissions. Accessibility adds window titles, W and M, and picks the exact window inside an app that has several.
 
 ## Build
 
@@ -27,8 +27,10 @@ On an Apple Silicon Mac with Blood 0.0.26: `./package.sh`, then copy `build/Bloo
 - `kCFRunLoopCommonModes` is compared by address. An equal string silently adds nothing.
 - Turning off Apple's Cmd+Tab outlives the process. A small second process (`--guard`) waits for the app to end, however it ends, and turns it back on.
 
+- After weeks without a restart, macOS's app serial number can pass 32 bits, and every newly opened app then starts frozen (`ps` shows `T`). `lsappinfo list` shows serials starting `0x1-`. Seen on 26.6 after 32 days. Not us: restart the Mac.
+
 ## Tests
 
 - `blood test model_tests.blood`: the rules.
 - `tools/live.sh`, `tools/features.sh`: real key presses on a Mac, on Option+Tab, only while it is idle. The test drivers are Swift so they measure from outside.
-- `BloodTab --list`, `--bench`, `--picture`, `--trace` for looking inside. Add `--hold-option` to run next to another switcher.
+- `BloodTab --list`, `--bench`, `--picture`, `--trace` for looking inside. Add `--hold-option` to run next to another switcher, or `--scratch -style 1` to try a setting without saving it.

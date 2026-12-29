@@ -73,6 +73,21 @@ pub fn promote(mut wins: Vec<Win>, wid: u32) {
     wins[0] = w
 }
 
+/// Which kinds of out-of-sight windows are still listed.
+@derive(Copy, Eq, Show)
+pub struct Rules {
+    pub minimized: bool
+    pub hidden_apps: bool
+    pub other_desktops: bool
+}
+
+pub fn Rules.keep(r: Rules, w: Win, app_hidden: bool) -> bool {
+    if app_hidden { return r.hidden_apps }
+    if w.minimized { return r.minimized }
+    if w.z == OFFSCREEN { return r.other_desktops }
+    true
+}
+
 /// Keeps each app's most recent window only.
 pub fn one_per_app(wins: [Win]) -> Vec<Win> {
     let out: Vec<Win> = []
@@ -107,6 +122,10 @@ pub fn step_row(index: u64, count: u64, columns: u64, up: bool) -> u64 {
 pub struct Grid {
     pub icon: f64
     pub cell: f64
+    /// Cell width. Same as `cell` for icons, much wider for titles.
+    pub wide: f64
+    /// Space under a cell for its name.
+    pub label: f64
     pub row: f64
     pub columns: u64
     pub rows: u64
@@ -128,27 +147,41 @@ pub fn grid(count: u64, want: f64, max_w: f64, max_h: f64) -> Grid {
         let fit = std.num.max<u64>(((max_w - PAD * 2.0) / cell).to_u64(), 1)
         let columns = std.num.min<u64>(n, fit)
         let rows = (n + columns - 1) / columns
-        let g = Grid { icon, cell, row, columns, rows, width: columns.to_f64() * cell + PAD * 2.0, height: rows.to_f64() * row + PAD * 2.0 - LABEL / 2.0 }
+        let g = Grid { icon, cell, wide: cell, label: LABEL, row, columns, rows, width: columns.to_f64() * cell + PAD * 2.0, height: rows.to_f64() * row + PAD * 2.0 - LABEL / 2.0 }
         let wraps_early = rows > 1 && icon > want / 2.0 && icon > 64.0
         if (!wraps_early && g.height <= max_h) || icon <= SMALLEST { return g }
         icon -= 4.0
     }
 }
 
-/// Bottom-left corner of a cell, counted up from the panel's bottom edge. The last row is centred.
+const TITLE_WIDTH: f64 = 560.0
+
+/// One line per window, in as many columns as it takes to fit the height.
+pub fn title_grid(count: u64, want: f64, max_w: f64, max_h: f64) -> Grid {
+    let n = std.num.max<u64>(count, 1)
+    let icon = std.num.clamp<f64>(want / 4.0, 18.0, 56.0)
+    let cell = icon * 1.45
+    let per_column = std.num.max<u64>(((max_h - PAD * 2.0) / cell).to_u64(), 1)
+    let columns = (n + per_column - 1) / per_column
+    let rows = (n + columns - 1) / columns
+    let wide = std.num.min<f64>(TITLE_WIDTH, (max_w - PAD * 2.0) / columns.to_f64())
+    Grid { icon, cell, wide, label: 0.0, row: cell, columns, rows, width: columns.to_f64() * wide + PAD * 2.0, height: rows.to_f64() * cell + PAD * 2.0 }
+}
+
+/// Bottom-left corner of a cell, counted up from the panel's bottom edge. The last row of icons is centred.
 pub fn cell_at(g: Grid, count: u64, index: u64) -> (f64, f64) {
     let row = index / g.columns
-    let in_row = if row + 1 == g.rows { count - row * g.columns } else { g.columns }
-    let left = (g.width - in_row.to_f64() * g.cell) / 2.0
-    let x = left + (index % g.columns).to_f64() * g.cell
-    let y = g.height - PAD - (row + 1).to_f64() * g.row + LABEL
+    let in_row = if row + 1 == g.rows && g.label > 0.0 { count - row * g.columns } else { g.columns }
+    let left = (g.width - in_row.to_f64() * g.wide) / 2.0
+    let x = left + (index % g.columns).to_f64() * g.wide
+    let y = g.height - PAD - (row + 1).to_f64() * g.row + g.label
     (x, y)
 }
 
 pub fn hit(g: Grid, count: u64, x: f64, y: f64) -> Option<u64> {
     for i in 0..count {
         let (cx, cy) = cell_at(g, count, i)
-        if x >= cx && x < cx + g.cell && y >= cy - LABEL && y < cy + g.cell { return .Some(i) }
+        if x >= cx && x < cx + g.wide && y >= cy - g.label && y < cy + g.cell { return .Some(i) }
     }
     .None
 }

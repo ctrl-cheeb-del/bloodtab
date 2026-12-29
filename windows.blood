@@ -7,7 +7,7 @@ priv fn window_list(f: Fns, spaces: u64, opts: u32) -> u64 needs { Sky } {
     Sky.windows(f.windows, f.cid, 0, spaces, opts, mut set, mut clear)
 }
 
-pub fn read_windows(f: Fns, me: i32) -> Vec<Win> needs { C, Sky } {
+pub fn read_windows(f: Fns) -> Vec<Win> needs { C, Sky } {
     let out: Vec<Win> = []
     let add = C.sel(c"addObject:")
     let here = C.m0(C.cls(c"NSMutableArray"), C.sel(c"array"))
@@ -23,12 +23,12 @@ pub fn read_windows(f: Fns, me: i32) -> Vec<Win> needs { C, Sky } {
         for i in 0..C.count(all) { let _ = C.m1(everywhere, add, C.get(C.at(all, i), id)) }
     }
     C.release(displays)
-    scan(f, here, 2, me, true, mut out)
-    scan(f, everywhere, 7, me, false, mut out)
+    scan(f, here, 2, true, mut out)
+    scan(f, everywhere, 7, false, mut out)
     out
 }
 
-priv fn scan(f: Fns, spaces: u64, opts: u32, me: i32, visible: bool, mut out: Vec<Win>) needs { C, Sky } {
+priv fn scan(f: Fns, spaces: u64, opts: u32, visible: bool, mut out: Vec<Win>) needs { C, Sky } {
     let wids = window_list(f, spaces, opts)
     if wids == 0 { return }
     let n = C.count(wids)
@@ -37,7 +37,6 @@ priv fn scan(f: Fns, spaces: u64, opts: u32, me: i32, visible: bool, mut out: Ve
         let it = Sky.iter(f.iter, q)
         while Sky.next(f.next, it) != 0 {
             let pid = Sky.as_i32(f.pid, it)
-            if pid == me { continue }
             let b = Sky.bounds(f.bounds, it)
             let kind = classify(Sky.as_i32(f.parent, it).to_u32(), Sky.as_i32(f.level, it), Sky.as_u64(f.tags, it), Sky.as_u64(f.attributes, it), b.w, b.h)
             if kind == Kind.Junk { continue }
@@ -57,6 +56,8 @@ pub fn focus_window(f: Fns, w: Win) needs { C, Sky } {
     let psn: u64 = 0
     let _ = C.psn_of(w.pid, mut psn)
     let _ = Sky.front(f.front, mut psn, w.wid, 0x200)
+    // Without Accessibility this is ignored anyway, and trying makes macOS pop up a permission request mid-switch.
+    if !C.trusted() { return }
     // A click far outside the content makes that exact window key without pressing anything in it.
     let rec: [u8; 256] = [0; 256]
     rec[0x04] = 0xF8
