@@ -10,7 +10,7 @@ test "real windows are kept, and Finder's desktop and Another switcher's parked 
     assert classify(0, 0, 35188667842561, 0, 900.0, 500.0) == Kind.Junk
     assert classify(0, -2147483603, 1, 2, 1800.0, 1169.0) == Kind.Junk
     assert classify(7, 0, 216172786409284609, 2, 1200.0, 800.0) == Kind.Junk
-    // Finder's window: open, then closed. Then a minimised window and one whose app is hidden.
+    // Finder's window: open, then closed. Then a minimized window and one whose app is hidden.
     assert classify(0, 0, 0x300000100482001, 2, 900.0, 500.0) == Kind.Normal
     assert classify(0, 0, 0x300000100480001, 0, 900.0, 500.0) == Kind.Junk
     assert classify(0, 0, 0x1000000100480001, 0, 320.0, 232.0) == Kind.Parked

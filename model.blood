@@ -5,7 +5,7 @@ namespace bloodtab
 pub struct Win {
     pub wid: u32
     pub pid: i32
-    /// Position front to back on the visible spaces; `OFFSCREEN` for other spaces, hidden and minimised windows.
+    /// Position front to back on the visible spaces; `OFFSCREEN` for other spaces, hidden and minimized windows.
     pub z: u32
     pub minimized: bool
     pub x: i32 = 0
@@ -26,7 +26,7 @@ const TAG_APP_HIDDEN: u64 = 0x80_0000_0000
 @derive(Copy, Eq, Show)
 pub enum Kind { Junk, Normal, Parked }
 
-/// Sorts what the WindowServer reports into real windows, minimised or hidden ones, and helper surfaces.
+/// Sorts what the WindowServer reports into real windows, minimized or hidden ones, and helper surfaces.
 pub fn classify(parent: u32, level: i32, tags: u64, attributes: u64, width: f64, height: f64) -> Kind {
     if parent != 0 || level != 0 || width < 100.0 || height < 50.0 { return .Junk }
     let real = tags & TAG_DOCUMENT != 0 || (tags & TAG_FLOATING != 0 && tags & TAG_ORDERED != 0)
@@ -155,7 +155,7 @@ pub struct Grid {
 }
 
 pub const PAD: f64 = 22.0
-/// Below this an icon is hard to recognise, so it is only used when nothing else fits the screen.
+/// Below this an icon is hard to recognize, so it is only used when nothing else fits the screen.
 const SMALLEST: f64 = 16.0
 /// Room for a readable name under a single small icon.
 const NARROWEST: f64 = 240.0
@@ -223,7 +223,7 @@ pub fn clean(title: str) -> str {
     out
 }
 
-/// Bottom-left corner of a cell, counted up from the panel's bottom edge. The last row of icons is centred.
+/// Bottom-left corner of a cell, counted up from the panel's bottom edge. The last row of icons is centered.
 pub fn cell_at(g: Grid, count: u64, index: u64) -> (f64, f64) {
     let row = if g.down { index % g.rows } else { index / g.columns }
     let column = if g.down { index / g.rows } else { index % g.columns }

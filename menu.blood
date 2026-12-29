@@ -1,6 +1,39 @@
 /// The menu bar icon and its settings.
 namespace bloodtab
 
+/// What a menu item or a Settings control asks for, carried in its tag.
+pub const SHOW_WINDOWLESS: u64 = 1
+pub const LOGIN_ITEM: u64 = 6
+pub const MENU_ICON: u64 = 7
+pub const GRANT: u64 = 8
+pub const QUIT_APP: u64 = 9
+pub const SHOW_MINIMIZED: u64 = 10
+pub const SHOW_HIDDEN: u64 = 11
+pub const SHOW_DESKTOPS: u64 = 12
+pub const OPEN_SETTINGS: u64 = 13
+pub const RESET: u64 = 14
+pub const WELCOME_DONE: u64 = 15
+pub const OPEN_WELCOME: u64 = 16
+/// These add the number of the chosen option, 0 to 9.
+pub const SET_DELAY: u64 = 110
+pub const SET_HOLD: u64 = 120
+pub const SET_STYLE: u64 = 130
+pub const SET_LABEL: u64 = 140
+pub const SET_THEME: u64 = 150
+pub const SET_SCREEN: u64 = 160
+pub const SET_PER_APP: u64 = 170
+pub const SET_HIGHLIGHT: u64 = 180
+pub const SET_BACKGROUND: u64 = 190
+pub const SET_CORNERS: u64 = 200
+pub const SET_TEXT_SIZE: u64 = 210
+pub const SET_SPACING: u64 = 220
+/// Plus the number of the tab.
+pub const TAB: u64 = 300
+/// Plus the place of a hidden app that is not running.
+const SHOW_AGAIN: u64 = 500
+/// Plus the process of a running app.
+pub const HIDE_APP: u64 = 10000
+
 priv fn item(menu: u64, target: u64, title: str, tag: u64, on: bool) -> u64 needs { C } {
     let i = C.m3(C.m0(C.cls(c"NSMenuItem"), C.sel(c"alloc")), C.sel(c"initWithTitle:action:keyEquivalent:"), ns(title), C.sel(c"pick:"), ns(""))
     let _ = C.m1(i, C.sel(c"setTarget:"), target)
@@ -16,9 +49,6 @@ priv fn line(menu: u64) needs { C } { let _ = C.m1(menu, C.sel(c"addItem:"), C.m
 priv fn login_item() -> u64 needs { C } { C.m0(C.cls(c"SMAppService"), C.sel(c"mainAppService")) }
 pub fn at_login() -> bool needs { C } { C.m0(login_item(), C.sel(c"status")) == 1 }
 
-pub const HIDE_APP: u64 = 10000
-const SHOW_AGAIN: u64 = 500
-
 /// The menu bar menu, or the Settings window's list of apps, filled just before it opens.
 pub fn State.fill_menu(s: State, menu: u64) needs { C } {
     let t = s.target
@@ -28,15 +58,15 @@ pub fn State.fill_menu(s: State, menu: u64) needs { C } {
         return
     }
     if !C.trusted() {
-        let _ = item(menu, t, "Turn On Accessibility…", 16, false)
+        let _ = item(menu, t, "Turn On Accessibility…", OPEN_WELCOME, false)
         line(menu)
     }
-    let _ = item(menu, t, "Settings…", 13, false)
+    let _ = item(menu, t, "Settings…", OPEN_SETTINGS, false)
     if s.find(front_pid()) is .Some(a) {
         if s.apps[a].pid != s.me { let _ = item(menu, t, "Never Show ${text(s.apps[a].name)}", HIDE_APP + s.apps[a].pid.to_u64(), s.prefs.hides(s.apps[a].id)) }
     }
     line(menu)
-    let _ = item(menu, t, "Quit BloodTab", 9, false)
+    let _ = item(menu, t, "Quit BloodTab", QUIT_APP, false)
 }
 
 priv fn State.fill_apps(s: State, menu: u64) needs { C } {
@@ -90,7 +120,7 @@ pub fn main_menu(target: u64) -> u64 needs { C } {
     let _ = C.m3(menu, C.sel(c"addItemWithTitle:action:keyEquivalent:"), ns("Close"), C.sel(c"performClose:"), ns("w"))
     let quit = C.m3(menu, C.sel(c"addItemWithTitle:action:keyEquivalent:"), ns("Quit BloodTab"), C.sel(c"pick:"), ns("q"))
     let _ = C.m1(quit, C.sel(c"setTarget:"), target)
-    let _ = C.m1(quit, C.sel(c"setTag:"), 9)
+    let _ = C.m1(quit, C.sel(c"setTag:"), QUIT_APP)
     let _ = C.m1(holder, C.sel(c"setSubmenu:"), menu)
     let _ = C.m1(bar, C.sel(c"addItem:"), holder)
     bar
@@ -106,49 +136,49 @@ pub fn State.picked(mut s: State, tag: u64) needs { C, Sky, Os } {
         }
     } else if tag >= 100 {
         let n = tag % 10
-        match tag / 10 {
-            11 => if n < DELAYS.len() { s.prefs.delay_ms = DELAYS[n] }
-            12 => {
+        match tag - n {
+            SET_DELAY => if n < DELAYS.len() { s.prefs.delay_ms = DELAYS[n] }
+            SET_HOLD => {
                 s.prefs.hold = n
                 s.bind()
             }
-            13 => s.prefs.style = n
-            14 => s.prefs.label = n
-            15 => s.prefs.theme = n
-            16 => s.prefs.screen = n
-            17 => s.prefs.per_app = n == 1
-            18 => s.prefs.highlight = n
-            19 => s.prefs.background = n
-            20 => s.prefs.corners = n
-            21 => s.prefs.text_size = n
-            22 => s.prefs.spacing = n
+            SET_STYLE => s.prefs.style = n
+            SET_LABEL => s.prefs.label = n
+            SET_THEME => s.prefs.theme = n
+            SET_SCREEN => s.prefs.screen = n
+            SET_PER_APP => s.prefs.per_app = n == 1
+            SET_HIGHLIGHT => s.prefs.highlight = n
+            SET_BACKGROUND => s.prefs.background = n
+            SET_CORNERS => s.prefs.corners = n
+            SET_TEXT_SIZE => s.prefs.text_size = n
+            SET_SPACING => s.prefs.spacing = n
             _ => ()
         }
     } else {
         match tag {
-            1 => s.prefs.hide_windowless = !s.prefs.hide_windowless
-            6 => { let _ = C.m1(login_item(), if at_login() { C.sel(c"unregisterAndReturnError:") } else { C.sel(c"registerAndReturnError:") }, 0) }
-            7 => {
+            SHOW_WINDOWLESS => s.prefs.hide_windowless = !s.prefs.hide_windowless
+            LOGIN_ITEM => { let _ = C.m1(login_item(), if at_login() { C.sel(c"unregisterAndReturnError:") } else { C.sel(c"registerAndReturnError:") }, 0) }
+            MENU_ICON => {
                 s.prefs.menu_icon = !s.prefs.menu_icon
                 s.show_status()
             }
-            8 => {
+            GRANT => {
                 s.ask_permission()
                 s.welcome.step = WAITING
                 // Redrawn by the timer, because this click is still inside the button it would replace.
                 C.timer_at(s.welcome.timer, C.now())
             }
-            15 => {
+            WELCOME_DONE => {
                 let _ = C.m1(s.welcome.window, C.sel(c"orderOut:"), 0)
                 if s.welcome.first_run { s.open_settings() }
                 s.welcome.first_run = false
             }
-            16 => s.show_welcome(ASK)
-            10 => s.prefs.rules.minimized = !s.prefs.rules.minimized
-            11 => s.prefs.rules.hidden_apps = !s.prefs.rules.hidden_apps
-            12 => s.prefs.rules.other_desktops = !s.prefs.rules.other_desktops
-            13 => s.open_settings()
-            14 => {
+            OPEN_WELCOME => s.show_welcome(ASK)
+            SHOW_MINIMIZED => s.prefs.rules.minimized = !s.prefs.rules.minimized
+            SHOW_HIDDEN => s.prefs.rules.hidden_apps = !s.prefs.rules.hidden_apps
+            SHOW_DESKTOPS => s.prefs.rules.other_desktops = !s.prefs.rules.other_desktops
+            OPEN_SETTINGS => s.open_settings()
+            RESET => {
                 s.prefs.reset()
                 s.bind()
                 s.show_status()

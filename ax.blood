@@ -1,4 +1,4 @@
-/// The optional extras that need Accessibility: window titles, close, minimise, un-minimise.
+/// Everything asked of other apps through Accessibility: titles, raise, close, minimize.
 /// They run on their own queue, so an app that has hung can never hang the switcher.
 namespace bloodtab
 
@@ -6,7 +6,7 @@ pub const AX_RAISE: u32 = 0
 pub const AX_CLOSE: u32 = 1
 pub const AX_MINIMIZE: u32 = 2
 pub const AX_TITLE: u32 = 3
-/// Raise only. `AX_RAISE` also un-minimises.
+/// Raise only. `AX_RAISE` also un-minimizes.
 pub const AX_LIFT: u32 = 4
 
 @derive(Copy) @repr(C)

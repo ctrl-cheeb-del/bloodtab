@@ -49,7 +49,7 @@ pub struct State {
     pub switched_at: u64
     /// The window we just switched to, watched until it is really on top. 0 when there is none.
     pub awaited: u32
-    /// It was hidden or minimised, and is focused as soon as it is on screen.
+    /// It was hidden or minimized, and is focused as soon as it is on screen.
     pub returning: bool
     pub lifts: u64
     pub lifted: u64
@@ -158,7 +158,7 @@ pub fn State.forget_dead(mut s: State) needs { C } {
             C.drop(s.apps[i].object)
             C.drop(s.apps[i].name)
             if s.apps[i].icon != 0 { C.free_image(s.apps[i].icon) }
-            let _ = try s.apps.remove(i)
+            let _ = s.apps.remove(i) catch { std.NotFound { .. } => return }
         } else { i += 1 }
     }
 }

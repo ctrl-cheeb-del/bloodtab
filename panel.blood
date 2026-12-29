@@ -240,7 +240,7 @@ pub fn Panel.select(p: Panel, count: u64, index: u64, name: u64, prefs: Prefs) n
     C.release(ink)
     let _ = C.m_rect(p.glow, C.sel(c"setFrame:"), Rect { x, y, w: g.wide, h: g.cell })
     if g.label > 0.0 {
-        // Centred under its icon while it fits, then as wide as it may get without leaving the panel.
+        // Centered under its icon while it fits, then as wide as it may get without leaving the panel.
         let _ = C.m1(p.label, C.sel(c"setString:"), name)
         let most = std.num.min<f64>(std.num.max<f64>(g.cell * 2.6, 300.0), g.width - 24.0)
         let w = std.num.min<f64>(C.m_get_size(p.label, C.sel(c"preferredFrameSize")).x.ceil() + 2.0, most)

@@ -50,7 +50,7 @@ priv fn State.draw_welcome(mut s: State) needs { C } {
     words(view, title, 20.0, 0.3, false, 184.0, 28.0)
     words(view, body, 13.0, 0.0, false, 122.0, 52.0)
     let b = C.m3(C.cls(c"NSButton"), C.sel(c"buttonWithTitle:target:action:"), ns(button), s.target, C.sel(c"pick:"))
-    let _ = C.m1(b, C.sel(c"setTag:"), if step == READY { 15 } else { 8 })
+    let _ = C.m1(b, C.sel(c"setTag:"), if step == READY { WELCOME_DONE } else { GRANT })
     let _ = C.m1(b, C.sel(c"setControlSize:"), 3)
     let _ = C.m1(b, C.sel(c"setKeyEquivalent:"), ns("\r"))
     let _ = C.m0(b, C.sel(c"sizeToFit"))

@@ -9,7 +9,7 @@ pub struct Prefs {
     pub label: u64
     /// 0 same as macOS, 1 light, 2 dark.
     pub theme: u64
-    /// 0 soft, 1 accent colour, 2 outline.
+    /// 0 soft, 1 accent color, 2 outline.
     pub highlight: u64
     /// 0 blurred, 1 solid.
     pub background: u64

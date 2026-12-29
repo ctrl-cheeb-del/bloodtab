@@ -88,11 +88,11 @@ pub fn on_pick(this: u64, cmd: u64, sender: u64) {
             Ax.run_on(Ax.main_queue().raw(), this, Cb.rebuild())
         } else {
             s.picked(tag)
-            if tag == 14 { Ax.run_on(Ax.main_queue().raw(), this, Cb.rebuild()) }
+            if tag == RESET { Ax.run_on(Ax.main_queue().raw(), this, Cb.rebuild()) }
         }
-        if tag == 9 { s.give_back() }
+        if tag == QUIT_APP { s.give_back() }
         let _ = std.hot.try_box_put<State>(ctx, move s)
-        if tag == 9 { let _ = C.m1(shared_app(), C.sel(c"terminate:"), 0) }
+        if tag == QUIT_APP { let _ = C.m1(shared_app(), C.sel(c"terminate:"), 0) }
     } }
 }
 

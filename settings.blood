@@ -2,7 +2,6 @@
 namespace bloodtab
 
 pub const DELAYS: [u64; 4] = [0, 50, 100, 200]
-pub const TAB: u64 = 300
 
 const WIDTH: f64 = 560.0
 const EDGE: f64 = 24.0
@@ -110,7 +109,7 @@ priv fn Form.size(mut f: Form, points: u64) needs { C } {
     f.y -= LINE
 }
 
-/// A colourful backdrop, so blur, solid and theme look the way they will over a real desktop.
+/// A colorful backdrop, so blur, solid and theme look the way they will over a real desktop.
 priv fn backdrop() -> u64 needs { C } {
     let v = C.m_rect(C.m0(C.cls(c"NSView"), C.sel(c"alloc")), C.sel(c"initWithFrame:"), Rect { x: 0.0, y: 0.0, w: PREVIEW_W, h: PREVIEW_H })
     let _ = C.m1(v, C.sel(c"setWantsLayer:"), 1)
@@ -160,24 +159,24 @@ pub fn State.fill_settings(mut s: State) needs { C } {
         f.add(box, Rect { x: EDGE, y: f.y + 34.0 - PREVIEW_H, w: PREVIEW_W, h: PREVIEW_H })
         C.drop(box)
         f.y -= PREVIEW_H + 12.0
-        f.choose("Style", 130, ["App Icons", "Titles"], p.style)
+        f.choose("Style", SET_STYLE, ["App Icons", "Titles"], p.style)
         f.size(p.icon)
-        f.choose("Spacing", 220, ["Tight", "Normal", "Roomy"], p.spacing)
-        f.popup("Text", 140, ["Window Title", "App Name", "App Name and Title", "None"], p.label)
-        f.choose("Text Size", 210, ["Small", "Medium", "Large"], p.text_size)
-        f.choose("Selection", 180, ["Soft", "Accent Color", "Outline"], p.highlight)
-        f.choose("Background", 190, ["Blurred", "Solid"], p.background)
-        f.choose("Corners", 200, ["Round", "Slight", "Square"], p.corners)
-        f.choose("Theme", 150, ["Same as macOS", "Light", "Dark"], p.theme)
+        f.choose("Spacing", SET_SPACING, ["Tight", "Normal", "Roomy"], p.spacing)
+        f.popup("Text", SET_LABEL, ["Window Title", "App Name", "App Name and Title", "None"], p.label)
+        f.choose("Text Size", SET_TEXT_SIZE, ["Small", "Medium", "Large"], p.text_size)
+        f.choose("Selection", SET_HIGHLIGHT, ["Soft", "Accent Color", "Outline"], p.highlight)
+        f.choose("Background", SET_BACKGROUND, ["Blurred", "Solid"], p.background)
+        f.choose("Corners", SET_CORNERS, ["Round", "Slight", "Square"], p.corners)
+        f.choose("Theme", SET_THEME, ["Same as macOS", "Light", "Dark"], p.theme)
     } else if s.tab == 1 {
-        f.choose("One Icon For", 170, ["Each Window", "Each App"], bit(p.per_app))
-        f.popup("Show On", 160, ["Active Screen", "Screen With the Mouse", "Main Screen"], p.screen)
+        f.choose("One Icon For", SET_PER_APP, ["Each Window", "Each App"], bit(p.per_app))
+        f.popup("Show On", SET_SCREEN, ["Active Screen", "Screen With the Mouse", "Main Screen"], p.screen)
         f.y -= 4.0
         f.name("Also Show")
-        f.check("Minimized Windows", 10, p.rules.minimized)
-        f.check("Windows of Hidden Apps", 11, p.rules.hidden_apps)
-        f.check("Windows on Other Desktops", 12, p.rules.other_desktops)
-        f.check("Apps With No Windows", 1, !p.hide_windowless)
+        f.check("Minimized Windows", SHOW_MINIMIZED, p.rules.minimized)
+        f.check("Windows of Hidden Apps", SHOW_HIDDEN, p.rules.hidden_apps)
+        f.check("Windows on Other Desktops", SHOW_DESKTOPS, p.rules.other_desktops)
+        f.check("Apps With No Windows", SHOW_WINDOWLESS, !p.hide_windowless)
         f.y -= 8.0
         f.name("Never Show")
         let apps = new_popup(true)
@@ -188,20 +187,20 @@ pub fn State.fill_settings(mut s: State) needs { C } {
         f.add(apps, Rect { x: COLUMN - 1.0, y: f.y, w: FIELD, h: 26.0 })
         C.drop(apps)
     } else {
-        f.choose("Hold", 120, ["Command", "Option", "Control"], p.hold)
-        f.choose("Appear After", 110, ["Instantly", "50 ms", "100 ms", "200 ms"], place(DELAYS, p.delay_ms))
+        f.choose("Hold", SET_HOLD, ["Command", "Option", "Control"], p.hold)
+        f.choose("Appear After", SET_DELAY, ["Instantly", "50 ms", "100 ms", "200 ms"], place(DELAYS, p.delay_ms))
         f.y -= 4.0
         f.name("App")
-        f.check("Start at Login", 6, at_login())
-        f.check("Show in Menu Bar", 7, p.menu_icon)
+        f.check("Start at Login", LOGIN_ITEM, at_login())
+        f.check("Show in Menu Bar", MENU_ICON, p.menu_icon)
         f.y -= 8.0
         if !trusted {
             f.name("Accessibility")
-            f.button("Turn On…", 16)
+            f.button("Turn On…", OPEN_WELCOME)
             f.note("Needed to bring the window you pick to the front. Also adds window titles, closing and minimizing.")
         }
         f.name("Settings")
-        f.button("Reset to Defaults", 14)
+        f.button("Reset to Defaults", RESET)
     }
     let was = C.m_get_rect(s.settings, C.sel(c"frame"))
     let _ = C.m1(s.settings, C.sel(c"setContentView:"), view)
