@@ -8,9 +8,12 @@ pub const AX_MINIMIZE: u32 = 2
 pub const AX_TITLE: u32 = 3
 /// Raise only. `AX_RAISE` also un-minimizes.
 pub const AX_LIFT: u32 = 4
+/// Only looks. An app gives a window its element number the first time someone sees it on screen, and without one it cannot
+/// be reached from another desktop later.
+pub const AX_LOOK: u32 = 5
 
 @derive(Copy) @repr(C)
-pub struct Job { pub op: u32, pub wid: u32, pub pid: i32, pub pad: u32, pub ctx: u64, pub title: u64 }
+pub struct Job { pub op: u32, pub wid: u32, pub pid: i32, pub found: u32, pub ctx: u64, pub title: u64 }
 
 priv fn ax_name(s: std.ffi.CStr) -> u64 needs { Ax } { Ax.m_cstr(Ax.cls(c"NSString"), Ax.sel(c"stringWithUTF8String:"), s) }
 
@@ -21,37 +24,83 @@ priv fn ax_get(e: u64, name: std.ffi.CStr) -> u64 needs { Ax } {
 
 priv fn ax_flag(on: bool) -> u64 needs { Ax } { Ax.m1(Ax.cls(c"NSNumber"), Ax.sel(c"numberWithBool:"), bit(on)) }
 
-pub fn run_job(j: Job) -> u64 needs { Ax } {
+/// The window among those the app lists, which are only the ones on the desktop you are looking at. The caller releases it.
+priv fn listed_window(j: Job, patience: f32) -> u64 needs { Ax } {
     let app = Ax.app(j.pid)
     if app == 0 { return 0 }
-    let patience: f32 = if j.op == AX_LIFT { 0.25 } else { 1.0 }
     let _ = Ax.timeout(app, patience)
-    let title: u64 = 0
     let wins = ax_get(app, c"AXWindows")
-    if wins != 0 {
-        for i in 0..Ax.count(wins) {
-            let w = Ax.at(wins, i)
-            let wid: u32 = 0
-            if Ax.wid(w, mut wid) != 0 || wid != j.wid { continue }
-            let _ = Ax.timeout(w, patience)
-            if j.op == AX_TITLE { title = ax_get(w, c"AXTitle") }
-            if j.op == AX_RAISE {
-                let _ = Ax.set(w, ax_name(c"AXMinimized"), ax_flag(false))
-                let _ = Ax.act(w, ax_name(c"AXRaise"))
-            }
-            if j.op == AX_LIFT { let _ = Ax.act(w, ax_name(c"AXRaise")) }
-            if j.op == AX_MINIMIZE { let _ = Ax.set(w, ax_name(c"AXMinimized"), ax_flag(true)) }
-            if j.op == AX_CLOSE {
-                let b = ax_get(w, c"AXCloseButton")
-                if b != 0 {
-                    let _ = Ax.act(b, ax_name(c"AXPress"))
-                    Ax.release(b)
-                }
-            }
+    Ax.release(app)
+    if wins == 0 { return 0 }
+    let found: u64 = 0
+    for i in 0..Ax.count(wins) {
+        let w = Ax.at(wins, i)
+        let wid: u32 = 0
+        if Ax.wid(w, mut wid) == 0 && wid == j.wid {
+            found = Ax.retain(w)
             break
         }
-        Ax.release(wins)
     }
-    Ax.release(app)
-    title
+    Ax.release(wins)
+    found
+}
+
+const MOST_IDS: u64 = 1000
+const SEARCH_US: u64 = 100000
+
+/// A window on another desktop. The app does not list it, but answers for it by element number, and windows have low ones.
+/// The caller releases it.
+priv fn distant_window(j: Job) -> u64 needs { Ax } {
+    let began = Ax.ticks()
+    let token: [u8; 20] = [0; 20]
+    std.bytes.store_u32_le_slice(mut token, 0, j.pid.to_u32())
+    std.bytes.store_u32_le_slice(mut token, 8, 0x636F636F)
+    let role = ax_name(c"AXWindow")
+    for id in 0..MOST_IDS {
+        if micros(Ax.ticks() - began) > SEARCH_US { break }
+        std.bytes.store_u64_le_slice(mut token, 12, id)
+        let data = Ax.data(0, token, 20)
+        if data == 0 { break }
+        let e = Ax.by_token(data)
+        Ax.release(data)
+        if e == 0 { continue }
+        let _ = Ax.timeout(e, 0.05)
+        let wid: u32 = 0
+        // Everything inside a window answers with that window's number too, so check it is the window itself.
+        if Ax.wid(e, mut wid) == 0 && wid == j.wid {
+            let kind = ax_get(e, c"AXRole")
+            let is_window = kind != 0 && Ax.equal(kind, role) != 0
+            if kind != 0 { Ax.release(kind) }
+            if is_window { return e }
+        }
+        Ax.release(e)
+    }
+    0
+}
+
+/// Does the job, and notes in it whether the window was found and what its title is.
+pub fn run_job(mut j: Job) needs { Ax } {
+    let patience: f32 = match j.op { AX_LIFT => 0.25, AX_LOOK => 0.05, _ => 1.0 }
+    let w = listed_window(j, patience)
+    if j.op == AX_LOOK { return }
+    // Titles are asked for in bulk, and searching for each would hold up the switch itself.
+    if w == 0 && j.op != AX_TITLE { w = distant_window(j) }
+    if w == 0 { return }
+    j.found = 1
+    let _ = Ax.timeout(w, patience)
+    if j.op == AX_TITLE { j.title = ax_get(w, c"AXTitle") }
+    if j.op == AX_RAISE {
+        let _ = Ax.set(w, ax_name(c"AXMinimized"), ax_flag(false))
+        let _ = Ax.act(w, ax_name(c"AXRaise"))
+    }
+    if j.op == AX_LIFT { let _ = Ax.act(w, ax_name(c"AXRaise")) }
+    if j.op == AX_MINIMIZE { let _ = Ax.set(w, ax_name(c"AXMinimized"), ax_flag(true)) }
+    if j.op == AX_CLOSE {
+        let b = ax_get(w, c"AXCloseButton")
+        if b != 0 {
+            let _ = Ax.act(b, ax_name(c"AXPress"))
+            Ax.release(b)
+        }
+    }
+    Ax.release(w)
 }

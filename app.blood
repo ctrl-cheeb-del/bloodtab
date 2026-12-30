@@ -51,8 +51,13 @@ pub struct State {
     pub awaited: u32
     /// It was hidden or minimized, and is focused as soon as it is on screen.
     pub returning: bool
+    /// It was not on the desktop we switched from.
+    pub far: bool
     pub lifts: u64
     pub lifted: u64
+    /// Times the app did not know the window. One that was never asked about its windows needs a moment before it does.
+    pub missed: u64
+    pub retried: u64
     pub title_for: u32
     pub timer: u64
     pub main_keys: Vec<u64>
@@ -233,6 +238,7 @@ priv fn State.start(mut s: State, back: bool) needs { C, Sky, Cb, Ax } {
     s.build()
     if s.list.is_empty() { return }
     s.log("front ${front} appkit ${front_pid()}")
+    s.look_at(front_pid())
     let on_first = front != 0 && s.list[0].wid == front
     s.index = first_pick(s.list.len(), on_first, back)
     s.active = true
@@ -338,7 +344,10 @@ pub fn State.switch_to(mut s: State, w: Win) needs { C, Sky, Cb, Ax } {
     promote(mut s.order, w.wid)
     s.awaited = w.wid
     s.returning = w.minimized
+    s.far = w.z == OFFSCREEN
     s.lifts = 0
+    s.missed = 0
+    s.retried = 0
     s.lifted = s.switched_at
     C.timer_at(s.timer, C.now())
     if w.minimized {
@@ -346,19 +355,33 @@ pub fn State.switch_to(mut s: State, w: Win) needs { C, Sky, Cb, Ax } {
             let _ = C.m0(object, C.sel(c"unhide"))
         } else if C.trusted() { s.ask(AX_RAISE, w) } else { reopen(object) }
     }
-    focus_window(s.f, w)
-    if !w.minimized && C.trusted() { s.ask(AX_LIFT, w) }
+    if w.minimized { focus_window(s.f, w) } else { s.bring(w) }
     s.log("focus ${micros(C.ticks() - s.switched_at)}us wid ${w.wid}")
 }
 
+/// Focuses a window and lifts it. The lift is what leaves a full-screen app or changes desktop.
+priv fn State.bring(s: State, w: Win) needs { C, Sky, Cb, Ax } {
+    // Once the app is active macOS no longer changes desktop for it, so without a lift this has to come first.
+    if !C.trusted() && w.z == OFFSCREEN {
+        front_app(s.f, w.pid)
+        return
+    }
+    focus_window(s.f, w)
+    if C.trusted() { s.ask(AX_LIFT, w) }
+}
+
 const WATCH_US: u64 = 400000
+/// Hidden, minimized and other-desktop windows have an animation to get through first.
+const WATCH_FAR_US: u64 = 1500000
 const MOST_LIFTS: u64 = 4
+const RETRY_US: u64 = 40000
+const MOST_MISSES: u64 = 10
 
 /// macOS can report a switch as done and leave the previous app's window on top, so look, and lift it again.
 priv fn State.await_window(mut s: State) needs { C, Sky, Cb, Ax } {
     let now = C.ticks()
     let since = micros(now - s.switched_at)
-    if s.awaited != 0 && since < if s.returning { 1500000 } else { WATCH_US } {
+    if s.awaited != 0 && since < if s.far { WATCH_FAR_US } else { WATCH_US } {
         if micros(now - s.reread) < 15000 { return }
         s.reread = now
         let live = read_windows(s.f)
@@ -367,7 +390,12 @@ priv fn State.await_window(mut s: State) needs { C, Sky, Cb, Ax } {
             if at == std.u64.MAX || live[at].minimized { return }
             s.returning = false
             s.switched_at = now
-            focus_window(s.f, live[at])
+            s.bring(live[at])
+            return
+        }
+        if at != std.u64.MAX && live[at].z == OFFSCREEN && s.retried < s.missed && micros(now - s.lifted) >= RETRY_US && front_pid() == live[at].pid {
+            s.retried = s.missed
+            if s.missed < MOST_MISSES { s.ask(AX_LIFT, live[at]) } else if s.missed == MOST_MISSES && s.find(live[at].pid) is .Some(a) { reopen(s.apps[a].object) }
             return
         }
         // Someone else in front means the person has already moved on, or the app is not active yet.
@@ -394,13 +422,27 @@ priv fn reopen(object: u64) needs { C } {
 
 priv fn State.ask(s: State, op: u32, w: Win) needs { Ax, Cb } {
     // Dropping this if the box table is full only loses a title, never a switch.
-    match std.hot.try_box_new_shared<Job>(Job { op, wid: w.wid, pid: w.pid, pad: 0, ctx: s.target, title: 0 }) {
+    match std.hot.try_box_new_shared<Job>(Job { op, wid: w.wid, pid: w.pid, found: 0, ctx: s.target, title: 0 }) {
         .Ok(job) => Ax.run_on(s.worker, job, Cb.ax_work())
         .Err(_) => ()
     }
 }
 
+pub fn State.look_at(s: State, pid: i32) needs { C, Ax, Cb } {
+    if pid != 0 && pid != s.me && C.trusted() { s.ask(AX_LOOK, Win { wid: 0, pid, z: OFFSCREEN, minimized: false }) }
+}
+
+/// At launch, everything already on screen.
+pub fn State.look_around(s: State) needs { C, Ax, Cb } {
+    for w in one_per_app(s.order.view_of()) { if w.z != OFFSCREEN { s.look_at(w.pid) } }
+}
+
 pub fn State.answered(mut s: State, j: Job) needs { C } {
+    if j.op == AX_LIFT && j.found == 0 && s.awaited == j.wid {
+        s.missed += 1
+        s.lifted = C.ticks()
+        s.log("window ${j.wid} not found, miss ${s.missed}")
+    }
     if j.title == 0 { return }
     let tidy = clean(text(j.title))
     C.release(j.title)

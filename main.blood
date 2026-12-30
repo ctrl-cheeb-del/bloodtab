@@ -122,11 +122,12 @@ pub fn on_theme(this: u64, cmd: u64, note: u64) {
 /// An app launched, quit or came forward, or the space changed.
 @c_fn("bt_apps")
 pub fn on_apps(this: u64, cmd: u64, note: u64) {
-    provide { std.Unsafe } { provide { C, Sky } {
+    provide { std.Unsafe } { provide { C, Sky, Ax, Cb } {
         let ctx = context(this)
         let .Some(s) = std.hot.try_box_take<State>(ctx) else { return }
         s.forget_dead()
         learn_all(mut s)
+        s.look_at(front_pid())
         // Another switcher may turn Apple's back on when it quits.
         if s.took_native { s.f.native_switcher(false) }
         let _ = s.refresh()
@@ -152,7 +153,7 @@ pub fn on_ax_work(raw: u64) {
     provide { std.Unsafe } { provide { Ax, Cb } {
         let .Some(j) = std.hot.try_box_take<Job>(raw) else { return }
         let pool = Ax.pool_push()
-        j.title = run_job(j)
+        run_job(mut j)
         Ax.pool_pop(pool)
         let _ = std.hot.try_box_put<Job>(raw, move j)
         Ax.run_on(Ax.main_queue().raw(), raw, Cb.ax_done())
@@ -241,7 +242,7 @@ priv fn new_state(f: Fns, move prefs: Prefs, view_class: u64, target: u64, first
         held: 0, held_at: 0, got: 0, base: 0, released: 0
         repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64()
         repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64()
-        switched_to: 0, switched_at: 0, awaited: 0, returning: false, lifts: 0, lifted: 0
+        switched_to: 0, switched_at: 0, awaited: 0, returning: false, far: false, missed: 0, retried: 0, lifts: 0, lifted: 0
         timer: 0, main_keys: [], extra_keys: [], worker: Ax.queue(c"bloodtab.accessibility", 0)
         took_native: false, guarded: false
     }
@@ -292,6 +293,7 @@ pub fn main() needs { std.sys.Env } {
             if ready.welcome.had { ready.open_settings() }
         }
         if !ready.welcome.had && !ready.prefs.scratch { ready.show_welcome(ASK) }
+        ready.look_around()
         let wid = number("focus", 0)
         if wid != 0 { ready.try_focus(wid.to_u32()) }
         std.hot.box_put<State>(ctx, move ready)

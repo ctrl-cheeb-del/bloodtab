@@ -64,7 +64,13 @@ pub fn front_window(f: Fns, w: Win) -> u64 needs { C, Sky } {
     psn
 }
 
-/// Brings one window forward, on whichever space it is.
+/// Makes the app active and lets macOS pick the window, which also takes you to the desktop that window is on.
+pub fn front_app(f: Fns, pid: i32) needs { C, Sky } {
+    let psn: u64 = 0
+    if C.psn_of(pid, mut psn) == 0 { let _ = Sky.front(f.front, mut psn, 0, 0x200) }
+}
+
+/// Brings one window forward on the desktop you are looking at. For a window on another one this only makes the app active.
 pub fn focus_window(f: Fns, w: Win) needs { C, Sky } {
     let psn = front_window(f, w)
     // Without Accessibility the rest is ignored, and trying makes macOS pop up a permission request mid-switch.
