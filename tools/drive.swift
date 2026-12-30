@@ -1,5 +1,6 @@
 // Presses real keys and watches the screen from outside, the same way for any switcher.
 //   drive idle | look <pid> <opt|cmd> <png> | race <pid> <opt|cmd> <rounds> | flick <opt|cmd> <rounds>
+//   drive hop <opt|cmd> <rounds> [pause ms] | see <pid> <ms>
 //   drive burst x <opt|cmd> <rounds> <apps> [gaps] | keys <pid> <opt|cmd> <codes> <release|esc|click:N/COUNT>
 import AppKit
 @_silgen_name("GetFrontProcess") func GetFrontProcess(_ p: UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
@@ -28,8 +29,14 @@ func key(_ k: CGKeyCode, _ down: Bool, _ f: CGEventFlags) { let e = CGEvent(keyb
 func wait(_ limit: Double, _ ok: () -> Bool) -> Double? { let t = ms(); while ms() - t < limit { if ok() { return ms() - t }; usleep(200) }; return nil }
 func med(_ x: [Double]) -> String { let s = x.sorted(); return s.isEmpty ? "none" : String(format: "median %.1f  p95 %.1f  n=%d", s[s.count/2], s[min(s.count-1, s.count*95/100)], s.count) }
 if a[1] == "idle" { print(idle()); exit(0) }
+if a[1] == "see" {
+  // Whether this app's window ends up on the desktop in view, active, and stays there.
+  let p = pid_t(a[2])!, ok = { front() == p && top() == p }
+  let t = wait(Double(a[3])!, ok); usleep(500000)
+  print(t != nil && ok() ? "ok after \(Int(t!)) ms" : "FAILED: front \(front()) top \(top()) want \(p)"); exit(0)
+}
 if ProcessInfo.processInfo.environment["CHAIN"] == nil && idle() < 45 { print("BUSY: someone is using this Mac"); exit(3) }
-let m = a[a[1] == "flick" ? 2 : 3]
+let m = a[["flick", "hop"].contains(a[1]) ? 2 : 3]
 let mk: CGKeyCode = m == "cmd" ? 55 : 58, mf: CGEventFlags = m == "cmd" ? .maskCommand : .maskAlternate
 func hold(_ d: Bool) { key(mk, d, d ? mf : []) }
 func tab() { key(48, true, mf); usleep(8000); key(48, false, mf) }
@@ -67,6 +74,16 @@ if a[1] == "flick" {
   print("flicks landed \(ok)/\(n); press to switched ms:", med(times))
 }
 
+if a[1] == "hop" {
+  // Back and forth between two apps on different desktops. The window has to come into view, not just the app become active.
+  var ok = 0, times: [Double] = []; let n = Int(a[3])!, pause = a.count > 4 ? UInt32(a[4])! : 500
+  for _ in 0..<n {
+    let f0 = front(); hold(true); usleep(15000); let t = ms(); tab(); usleep(15000); hold(false)
+    if wait(2000, { front() != f0 && top() == front() }) != nil { ok += 1; times.append(ms() - t) } else { print("stuck: front \(front()) top \(top()) was \(f0)") }
+    usleep(pause * 1000)
+  }
+  print("hops that arrived \(ok)/\(n), including the desktop animation:", med(times))
+}
 if a[1] == "burst" {
   // drive burst x <opt|cmd> <rounds> <apps>: learns the order, then predicts where every burst of tabs must land.
   let gaps: [useconds_t] = a.count > 6 ? a[6].split(separator: ",").map { useconds_t($0)! } : [1000, 2500, 6000, 12000]
