@@ -239,11 +239,11 @@ priv fn new_state(f: Fns, move prefs: Prefs, view_class: u64, target: u64, first
         settings: 0, tab: std.num.min<u64>(number("tab", 0), 2), welcome: Welcome.new(first_run), status: 0
         apps: [], order: [], list: [], titles: [], title_for: 0, demo: number("demo", 0)
         index: 0, active: false, shown: false, started: 0, reread: 0, stepped: 0
-        held: 0, held_at: 0, got: 0, base: 0, released: 0
+        held: 0, held_at: 0, got: 0, base: 0, released: 0, stalled: false
         repeat_after: (C.m_get_f64(event, C.sel(c"keyRepeatDelay")) * 1000000.0).to_u64()
         repeat_every: (C.m_get_f64(event, C.sel(c"keyRepeatInterval")) * 1000000.0).to_u64()
         switched_to: 0, switched_at: 0, awaited: 0, returning: false, far: false, missed: 0, retried: 0, lifts: 0, lifted: 0
-        timer: 0, main_keys: [], extra_keys: [], worker: Ax.queue(c"bloodtab.accessibility", 0)
+        timer: 0, main_keys: [], extra_keys: [], worker: Ax.queue(c"bloodtab.accessibility", 0), seen: new_seen()
         took_native: false, guarded: false
     }
 }

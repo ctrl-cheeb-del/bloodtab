@@ -96,6 +96,13 @@ pub shareable extern service Ax {
     fn set(e: u64, name: u64, v: u64) -> i32 = "AXUIElementSetAttributeValue"
     fn act(e: u64, name: u64) -> i32 = "AXUIElementPerformAction"
     fn wid(e: u64, mut out: u32) -> i32 = "_AXUIElementGetWindow"
+    fn new_dict(alloc: u64, room: i64, keys: u64, values: u64) -> u64 = "CFDictionaryCreateMutable"
+    @c_symbol("kCFTypeDictionaryValueCallBacks") fn cf_values() -> std.ffi.Ptr<u8>
+    fn dict_put(d: u64, key: u64, value: u64) = "CFDictionarySetValue"
+    fn dict_get(d: u64, key: u64) -> u64 = "CFDictionaryGetValue"
+    fn dict_drop(d: u64, key: u64) = "CFDictionaryRemoveValue"
+    fn dict_clear(d: u64) = "CFDictionaryRemoveAllValues"
+    fn dict_count(d: u64) -> i64 = "CFDictionaryGetCount"
     fn by_token(data: u64) -> u64 = "_AXUIElementCreateWithRemoteToken"
     fn data(alloc: u64, @ptr bytes: [u8], n: i64) -> u64 = "CFDataCreate"
     fn equal(a: u64, b: u64) -> u8 = "CFEqual"

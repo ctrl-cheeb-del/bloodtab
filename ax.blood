@@ -13,7 +13,7 @@ pub const AX_LIFT: u32 = 4
 pub const AX_LOOK: u32 = 5
 
 @derive(Copy) @repr(C)
-pub struct Job { pub op: u32, pub wid: u32, pub pid: i32, pub found: u32, pub ctx: u64, pub title: u64 }
+pub struct Job { pub op: u32, pub wid: u32, pub pid: i32, pub found: u32, pub ctx: u64, pub title: u64, pub seen: u64, pub tries: u64 }
 
 priv fn ax_name(s: std.ffi.CStr) -> u64 needs { Ax } { Ax.m_cstr(Ax.cls(c"NSString"), Ax.sel(c"stringWithUTF8String:"), s) }
 
@@ -23,6 +23,32 @@ priv fn ax_get(e: u64, name: std.ffi.CStr) -> u64 needs { Ax } {
 }
 
 priv fn ax_flag(on: bool) -> u64 needs { Ax } { Ax.m1(Ax.cls(c"NSNumber"), Ax.sel(c"numberWithBool:"), bit(on)) }
+
+/// Windows met while they were on screen, by window number, so they can be reached from another desktop without a search.
+/// Only the accessibility queue touches it, one job at a time.
+pub fn new_seen() -> u64 needs { Ax } { Ax.new_dict(0, 0, 0, Ax.cf_values().raw()) }
+
+const MOST_SEEN: i64 = 500
+
+priv fn remember(j: Job, wid: u32, w: u64) needs { Ax } {
+    // Closed windows are never reported to us, so start over now and then.
+    if Ax.dict_count(j.seen) >= MOST_SEEN { Ax.dict_clear(j.seen) }
+    Ax.dict_put(j.seen, wid.to_u64(), w)
+}
+
+/// The caller releases it.
+priv fn seen_window(j: Job) -> u64 needs { Ax } {
+    let w = Ax.dict_get(j.seen, j.wid.to_u64())
+    if w == 0 { return 0 }
+    let _ = Ax.timeout(w, 0.25)
+    let role = ax_get(w, c"AXRole")
+    if role == 0 {
+        Ax.dict_drop(j.seen, j.wid.to_u64())
+        return 0
+    }
+    Ax.release(role)
+    Ax.retain(w)
+}
 
 /// The window among those the app lists, which are only the ones on the desktop you are looking at. The caller releases it.
 priv fn listed_window(j: Job, patience: f32) -> u64 needs { Ax } {
@@ -36,19 +62,19 @@ priv fn listed_window(j: Job, patience: f32) -> u64 needs { Ax } {
     for i in 0..Ax.count(wins) {
         let w = Ax.at(wins, i)
         let wid: u32 = 0
-        if Ax.wid(w, mut wid) == 0 && wid == j.wid {
-            found = Ax.retain(w)
-            break
-        }
+        if Ax.wid(w, mut wid) != 0 || wid == 0 { continue }
+        remember(j, wid, w)
+        if wid == j.wid && found == 0 { found = Ax.retain(w) }
     }
     Ax.release(wins)
     found
 }
 
-const MOST_IDS: u64 = 1000
-const SEARCH_US: u64 = 100000
+const FIRST_IDS: u64 = 1000
+const SEARCH_US: u64 = 400000
 
-/// A window on another desktop. The app does not list it, but answers for it by element number, and windows have low ones.
+/// A window on another desktop. The app does not list it, but answers for it by element number. Those are low in an app that
+/// just opened and high in a browser that has been open for days, so each new try looks four times further.
 /// The caller releases it.
 priv fn distant_window(j: Job) -> u64 needs { Ax } {
     let began = Ax.ticks()
@@ -56,7 +82,7 @@ priv fn distant_window(j: Job) -> u64 needs { Ax } {
     std.bytes.store_u32_le_slice(mut token, 0, j.pid.to_u32())
     std.bytes.store_u32_le_slice(mut token, 8, 0x636F636F)
     let role = ax_name(c"AXWindow")
-    for id in 0..MOST_IDS {
+    for id in 0..(FIRST_IDS << (2 * std.num.min<u64>(j.tries, 5))) {
         if micros(Ax.ticks() - began) > SEARCH_US { break }
         std.bytes.store_u64_le_slice(mut token, 12, id)
         let data = Ax.data(0, token, 20)
@@ -81,10 +107,14 @@ priv fn distant_window(j: Job) -> u64 needs { Ax } {
 /// Does the job, and notes in it whether the window was found and what its title is.
 pub fn run_job(mut j: Job) needs { Ax } {
     let patience: f32 = match j.op { AX_LIFT => 0.25, AX_LOOK => 0.05, _ => 1.0 }
-    let w = listed_window(j, patience)
+    let w = if j.op == AX_LOOK { 0 } else { seen_window(j) }
+    if w == 0 { w = listed_window(j, patience) }
     if j.op == AX_LOOK { return }
     // Titles are asked for in bulk, and searching for each would hold up the switch itself.
-    if w == 0 && j.op != AX_TITLE { w = distant_window(j) }
+    if w == 0 && j.op != AX_TITLE {
+        w = distant_window(j)
+        if w != 0 { remember(j, j.wid, w) }
+    }
     if w == 0 { return }
     j.found = 1
     let _ = Ax.timeout(w, patience)

@@ -42,6 +42,8 @@ pub struct State {
     pub got: u32
     pub base: u32
     pub released: u64
+    /// Reading the windows took so long that more presses may be queued behind it.
+    pub stalled: bool
     pub stepped: u64
     pub repeat_after: u64
     pub repeat_every: u64
@@ -63,6 +65,8 @@ pub struct State {
     pub main_keys: Vec<u64>
     pub extra_keys: Vec<u64>
     pub worker: u64
+    /// Belongs to the worker. See `new_seen`.
+    pub seen: u64
     pub target: u64
     pub status: u64
     pub trace: bool
@@ -91,6 +95,7 @@ const HARDWARE: i32 = 1
 const BATCH_S: f64 = 0.012
 /// The longest we wait for a press the system has seen but not delivered.
 const LATE_US: u64 = 40000
+const STALL_US: u64 = 8000
 const SIGNATURE: u32 = 0x62746162
 
 pub fn State.log(s: State, line: str) needs { C } { if s.trace { let _ = C.write(2, std.bytes.of_str("$line\n")) } }
@@ -244,7 +249,9 @@ priv fn State.start(mut s: State, back: bool) needs { C, Sky, Cb, Ax } {
     s.active = true
     s.shown = false
     s.title_for = 0
-    s.log("list ${micros(C.ticks() - s.started)}us ${s.list.len()} windows")
+    let took = micros(C.ticks() - s.started)
+    s.stalled = took > STALL_US
+    s.log("list ${took}us ${s.list.len()} windows")
     if s.prefs.delay_ms == 0 && s.holding() { s.reveal() }
     C.timer_at(s.timer, C.now())
 }
@@ -372,10 +379,10 @@ priv fn State.bring(s: State, w: Win) needs { C, Sky, Cb, Ax } {
 
 const WATCH_US: u64 = 400000
 /// Hidden, minimized and other-desktop windows have an animation to get through first.
-const WATCH_FAR_US: u64 = 1500000
+const WATCH_FAR_US: u64 = 2500000
 const MOST_LIFTS: u64 = 4
 const RETRY_US: u64 = 40000
-const MOST_MISSES: u64 = 10
+const MOST_MISSES: u64 = 6
 
 /// macOS can report a switch as done and leave the previous app's window on top, so look, and lift it again.
 priv fn State.await_window(mut s: State) needs { C, Sky, Cb, Ax } {
@@ -422,7 +429,7 @@ priv fn reopen(object: u64) needs { C } {
 
 priv fn State.ask(s: State, op: u32, w: Win) needs { Ax, Cb } {
     // Dropping this if the box table is full only loses a title, never a switch.
-    match std.hot.try_box_new_shared<Job>(Job { op, wid: w.wid, pid: w.pid, found: 0, ctx: s.target, title: 0 }) {
+    match std.hot.try_box_new_shared<Job>(Job { op, wid: w.wid, pid: w.pid, found: 0, ctx: s.target, title: 0, seen: s.seen, tries: s.missed }) {
         .Ok(job) => Ax.run_on(s.worker, job, Cb.ax_work())
         .Err(_) => ()
     }
@@ -469,6 +476,7 @@ pub fn State.answered(mut s: State, j: Job) needs { C } {
 /// released with Tabs still on their way. The hardware's own press count says whether we have them all.
 priv fn State.press_pending(s: State, now: u64) -> bool needs { C } {
     if micros(now - s.released) > LATE_US || micros(now - s.held_at) > s.repeat_after { return false }
+    if s.stalled && micros(now - s.released) < STALL_US { return true }
     s.got < C.counter(HARDWARE, KEY_DOWN).wrapping_sub(s.base) || C.since(HARDWARE, KEY_DOWN) < BATCH_S
 }
 
