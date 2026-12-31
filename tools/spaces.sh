@@ -29,5 +29,9 @@ build/bloodtab --hold-option >> $log 2>&1 & q=$!; sleep 1
 app 1 2 full 16; h=$!; sleep 3; kill $q; now=$(build/bloodtab --hold-option --list 2>&1 | grep '^crowd1' | grep focused)
 one=$(echo "$now" | sed 's/.*wid \([0-9]*\).*/\1/'); two=$(wids 1 | grep -v "$one")
 for w in $two $one $two; do build/bloodtab --hold-option -focus "$w" >> $log 2>&1 & s=$!; sleep 1.4; build/bloodtab --hold-option --list 2>&1 | grep -q "wid $w focused" && echo ok || echo FAILED; kill $s; done
+kill $h; sleep 1.5
+echo "- an app that has been open for days, starting BloodTab while it is full screen"
+app 2 1 old 40; h=$!; sleep 1; build/drive number $h; sleep 6
+build/bloodtab --hold-option --trace >> $log 2>&1 & p=$!; sleep 1; build/drive hop opt 8; kill $p
 kill $h; pkill -x 'crowd[123]'
 echo "searches that had to be repeated: $(grep -c 'not found' $log), left covered: $(grep -c COVERED $log)"

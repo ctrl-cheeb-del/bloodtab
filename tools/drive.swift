@@ -29,6 +29,13 @@ func key(_ k: CGKeyCode, _ down: Bool, _ f: CGEventFlags) { let e = CGEvent(keyb
 func wait(_ limit: Double, _ ok: () -> Bool) -> Double? { let t = ms(); while ms() - t < limit { if ok() { return ms() - t }; usleep(200) }; return nil }
 func med(_ x: [Double]) -> String { let s = x.sorted(); return s.isEmpty ? "none" : String(format: "median %.1f  p95 %.1f  n=%d", s[s.count/2], s[min(s.count-1, s.count*95/100)], s.count) }
 if a[1] == "idle" { print(idle()); exit(0) }
+if a[1] == "number" {
+  // Asks an app for everything in its windows, which is what makes it number them.
+  func walk(_ e: AXUIElement) -> Int { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, "AXChildren" as CFString, &v); return ((v as? [AXUIElement]) ?? []).reduce(1) { var r: CFTypeRef?; AXUIElementCopyAttributeValue($1, "AXRole" as CFString, &r); return $0 + (r as? String == "AXButton" ? 1 : walk($1)) } }
+  var n = 0
+  _ = wait(4000) { var v: CFTypeRef?; AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid_t(a[2])!), "AXWindows" as CFString, &v); n = ((v as? [AXUIElement]) ?? []).reduce(0) { $0 + walk($1) }; return n > 1000 }
+  print("numbered", n); exit(0)
+}
 if a[1] == "see" {
   // Whether this app's window ends up on the desktop in view, active, and stays there.
   let p = pid_t(a[2])!, ok = { front() == p && top() == p }
